@@ -446,20 +446,56 @@ struct PaletteSearchField: NSViewRepresentable {
     let onCancel: () -> Void
 
     final class Field: NSTextField {
+        /// 正在编辑（键盘焦点在这个输入框）。
+        var isEditing: Bool { currentEditor() != nil && window?.firstResponder === currentEditor() }
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            guard let window else { return }
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                window.makeFirstResponder(self)
+            guard window != nil else { return }
+            // 面板出现时终端 / 右侧列表可能在同一轮刷新里把焦点拿回去：几百毫秒内多试几次。
+            for delay in [0.0, 0.05, 0.15, 0.35] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in self?.focus() }
             }
+        }
+
+        func focus() {
+            guard let window, !isEditing else { return }
+            window.makeFirstResponder(self)
+            currentEditor()?.selectedRange = NSRange(location: stringValue.utf16.count, length: 0)
         }
     }
 
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: PaletteSearchField
+        weak var field: Field?
+        private var monitor: Any?
 
         init(_ parent: PaletteSearchField) { self.parent = parent }
+
+        /// 兜底：面板开着时焦点被别的视图拿走，↑↓ / ↩ / esc 仍由面板处理；打字时先把焦点拉回输入框。
+        func installMonitor() {
+            guard monitor == nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                guard let self, let field = self.field, let window = field.window, event.window === window,
+                      !field.isEditing else { return event }
+                let mods = event.modifierFlags.intersection([.command, .control, .option])
+                guard mods.isEmpty else { return event }
+                switch event.keyCode {
+                case 126: self.parent.onMove(-1); return nil
+                case 125: self.parent.onMove(1); return nil
+                case 36, 76: self.parent.onSubmit(); return nil
+                case 53: self.parent.onCancel(); return nil
+                default:
+                    field.focus()
+                    return event
+                }
+            }
+        }
+
+        func removeMonitor() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
 
         func controlTextDidChange(_ notification: Notification) {
             guard let field = notification.object as? NSTextField else { return }
@@ -488,7 +524,13 @@ struct PaletteSearchField: NSViewRepresentable {
         field.lineBreakMode = .byTruncatingTail
         field.cell?.usesSingleLineMode = true
         field.delegate = context.coordinator
+        context.coordinator.field = field
+        context.coordinator.installMonitor()
         return field
+    }
+
+    static func dismantleNSView(_ field: Field, coordinator: Coordinator) {
+        coordinator.removeMonitor()
     }
 
     func updateNSView(_ field: Field, context: Context) {
