@@ -701,3 +701,12 @@
 "mcp.promote.failed" = "「%@」没能设为全局";
 "mcp.promote.notFound" = "在原配置里找不到这个 MCP，可能已被修改，请刷新后重试。";
 "mcp.promote.removeFailed" = "已加到全局，但删除本地那份失败：%@";
+
+"menu.quickSwitch" = "快速切换会话…";
+"menu.nextSession" = "下一个会话";
+"menu.previousSession" = "上一个会话";
+"switcher.search" = "搜索会话名、项目、agent 或模型";
+"switcher.noMatches" = "没有匹配的会话";
+"switcher.hint.open" = "切换";
+"switcher.hint.adjacent" = "上一个 / 下一个";
+"switcher.current" = "当前";

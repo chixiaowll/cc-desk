@@ -701,3 +701,12 @@
 "mcp.promote.failed" = "Couldn't make “%@” global";
 "mcp.promote.notFound" = "This MCP is no longer in its original config. Refresh and try again.";
 "mcp.promote.removeFailed" = "Added globally, but removing the local copy failed: %@";
+
+"menu.quickSwitch" = "Quick Switch Session…";
+"menu.nextSession" = "Next Session";
+"menu.previousSession" = "Previous Session";
+"switcher.search" = "Search sessions, projects, agents or models";
+"switcher.noMatches" = "No matching sessions";
+"switcher.hint.open" = "switch";
+"switcher.hint.adjacent" = "previous / next";
+"switcher.current" = "Current";

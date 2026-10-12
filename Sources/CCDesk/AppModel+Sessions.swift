@@ -48,12 +48,33 @@ extension AppModel {
     func selectNumbered(index: Int) {
         let rows = numberedRows
         guard rows.indices.contains(index) else { return NSSound.beep() }
-        let row = rows[index]
-        // 在收起的组里：先展开，让选中的那一行看得见。
+        activateRevealing(rows[index])
+    }
+
+    /// 切到某一行；在收起的组里时先展开，让选中的那一行看得见。
+    func activateRevealing(_ row: SidebarRow) {
         if let group = groups.first(where: { $0.rows.contains { $0.id == row.id } }), collapsed.contains(group.id) {
             collapsed.remove(group.id)
         }
         activate(row)
+    }
+
+    /// ⌘] / ⌘[：按侧栏顺序切到下一个 / 上一个会话（含收起的组，首尾相接）。
+    func selectAdjacent(step: Int) {
+        let rows = groups.flatMap(\.rows)
+        guard let id = SessionSwitcher.adjacent(rows.map(\.id), current: selectedID, step: step),
+              let row = rows.first(where: { $0.id == id }) else { return NSSound.beep() }
+        activateRevealing(row)
+    }
+
+    /// 快速切换面板的条目：侧栏顺序的全部会话。
+    var switcherEntries: [(row: SidebarRow, item: SessionSwitcher.Item)] {
+        groups.flatMap { group in
+            group.rows.map { row in
+                (row, SessionSwitcher.Item(id: row.id, name: row.displayName, project: group.title,
+                                           agent: row.session.kind.displayName, model: row.modelName))
+            }
+        }
     }
 
     /// 按住 ⌘ 时在侧栏显示编号：监听修饰键变化，App 失去焦点时复位。

@@ -20,7 +20,10 @@ final class AppModel: ObservableObject {
     var registryStatus = RegistryStatusMemory()
     @Published var selectedID: String? {
         didSet {
-            if let id = selectedID { clearUnread(id) }
+            if let id = selectedID {
+                clearUnread(id)
+                recentSelections = SessionSwitcher.noteSelected(id, in: recentSelections)
+            }
             // 记住选中的内嵌终端，下次启动恢复时选回它。
             if let terminalID = selectedTerminalID {
                 UserDefaults.standard.set(terminalID.uuidString, forKey: Self.lastSelectedTerminalKey)
@@ -55,6 +58,10 @@ final class AppModel: ObservableObject {
     @Published var recentDirs: [String] = UserDefaults.standard.stringArray(forKey: "recentDirs") ?? []
     /// 历史会话（不含当前运行中的），按时间倒序；后台每 30 秒刷新，打开历史弹出层 / 搜索面板时立即刷新。
     @Published var historyEntries: [HistoryEntry] = []
+    /// 快速切换会话面板（⌘P，设计 §32）。
+    @Published var showSessionSwitcher = false
+    /// 最近选中过的会话 id（新的在前）：快速切换默认选中上一个。
+    var recentSelections: [String] = []
     @Published var showHistoryPalette = false {
         didSet { if showHistoryPalette && !oldValue { refreshHistory() } }
     }
@@ -218,7 +225,7 @@ final class AppModel: ObservableObject {
     private var canListenForVoice: Bool {
         guard NSApp.isActive, let window = NSApp.keyWindow, !(window is NSPanel),
               window.attachedSheet == nil else { return false }
-        return !showNewSession && !showHistoryPalette && panes.picker == nil && !conversation.isOn
+        return !showNewSession && !showHistoryPalette && !showSessionSwitcher && panes.picker == nil && !conversation.isOn
     }
 
     // MARK: 查询

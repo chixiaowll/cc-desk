@@ -20,6 +20,7 @@ struct ContentView: View {
         }
         .overlay {
             if model.showHistoryPalette { HistoryPalette(model: model) }
+            if model.showSessionSwitcher { SessionSwitcherPalette(model: model) }
         }
         .overlay { PanePickerSlot(model: model, panes: model.panes) }
         .sheet(isPresented: $model.showNewSession) { NewSessionSheet(model: model).uiScaleRoot() }
