@@ -206,6 +206,8 @@ struct CCDeskApp: App {
         }
         .windowToolbarStyle(.unified(showsTitle: false))
         .commands {
+            // 不提供打印：⌘P 留给「快速切换会话」。
+            CommandGroup(replacing: .printItem) {}
             CommandGroup(replacing: .newItem) {
                 Button(L("menu.newSession")) { delegate.showNewSession() }
                 .keyboardShortcut("n")
@@ -255,6 +257,16 @@ struct CCDeskApp: App {
                 .keyboardShortcut("r", modifiers: [.command, .shift])
                 Divider()
                 PaneCommands(model: delegate.model, panes: delegate.model.panes)
+                Divider()
+                Button(L("menu.quickSwitch")) {
+                    delegate.showMainWindow()
+                    delegate.model.showSessionSwitcher = true
+                }
+                .keyboardShortcut("p")
+                Button(L("menu.nextSession")) { delegate.model.selectAdjacent(step: 1) }
+                    .keyboardShortcut("]")
+                Button(L("menu.previousSession")) { delegate.model.selectAdjacent(step: -1) }
+                    .keyboardShortcut("[")
                 Divider()
                 SwitchSessionMenuItems(model: delegate.model)
             }
