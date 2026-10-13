@@ -289,7 +289,8 @@ struct NewSessionSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(L("newSession.title", kind.displayName)).uiFont(size: 13, weight: .bold)
+                Text(kind == .other ? L("newTerminal.title") : L("newSession.title", kind.displayName))
+                    .uiFont(size: 13, weight: .bold)
                 Spacer()
                 CloseButton { model.showNewSession = false }
             }
@@ -338,7 +339,7 @@ struct AgentPicker: View {
     var body: some View {
         HStack(spacing: 6) {
             Text(L("newSession.agent")).foregroundStyle(.secondary)
-            ForEach(AgentKind.launchable, id: \.self) { kind in
+            ForEach(AgentKind.launchable + [.other], id: \.self) { kind in
                 let availability = model.availability(of: kind)
                 Button {
                     selection = kind
@@ -382,5 +383,7 @@ struct AgentLaunchMenu: View {
             }
             .disabled(!availability.isEnabled)
         }
+        Divider()
+        Button(L("newTerminal.title")) { model.newSession(cwd: cwd, kind: .other) }
     }
 }

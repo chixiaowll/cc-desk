@@ -211,6 +211,11 @@ struct CCDeskApp: App {
             CommandGroup(replacing: .newItem) {
                 Button(L("menu.newSession")) { delegate.showNewSession() }
                 .keyboardShortcut("n")
+                Button(L("menu.newTerminal")) {
+                    delegate.showMainWindow()
+                    delegate.model.newTerminalHere()
+                }
+                .keyboardShortcut("t")
             }
             // `Window` scene 不像 WindowGroup 那样自带系统 "Close"（⌘W）菜单项，所以这里用
             // `after:` 新增而非 `replacing:` 某个占位组，确保有且只有一个 ⌘W 绑定。

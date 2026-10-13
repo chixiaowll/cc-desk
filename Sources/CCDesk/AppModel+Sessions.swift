@@ -51,6 +51,16 @@ extension AppModel {
         activateRevealing(rows[index])
     }
 
+    /// ⌘T / 工具栏终端按钮：直接开一个普通终端（不弹窗）。目录取当前会话的目录，没有选中会话时取家目录。
+    @discardableResult
+    func newTerminalHere() -> UUID? {
+        let cwd = selectedRow.map(\.session.cwd).flatMap { dir -> String? in
+            var isDir: ObjCBool = false
+            return FileManager.default.fileExists(atPath: dir, isDirectory: &isDir) && isDir.boolValue ? dir : nil
+        } ?? NSHomeDirectory()
+        return newSession(cwd: cwd, kind: .other, select: true)
+    }
+
     /// 切到某一行；在收起的组里时先展开，让选中的那一行看得见。
     func activateRevealing(_ row: SidebarRow) {
         if let group = groups.first(where: { $0.rows.contains { $0.id == row.id } }), collapsed.contains(group.id) {
@@ -134,7 +144,9 @@ extension AppModel {
     func newSession(cwd rawCwd: String, kind: AgentKind? = nil, prompt: String? = nil, command: String? = nil,
                     select: Bool = true) -> UUID? {
         let kind = kind ?? lastAgent
-        guard let launcher = AgentAdapters.adapter(for: kind) else {
+        // 普通终端（.other）：不启动 agent，只开登录 shell。
+        let launcher = AgentAdapters.adapter(for: kind)
+        guard launcher != nil || kind == .other else {
             alert(L("alert.cannotCreate.title"), L("alert.cannotCreate.message"))
             return nil
         }
@@ -144,7 +156,7 @@ extension AppModel {
             alert(L("alert.directoryMissing.title"), cwd)
             return nil
         }
-        if availability(of: kind) == .notInstalled {
+        if let launcher, availability(of: kind) == .notInstalled {
             alert(L("alert.agentNotFound.title", kind.displayName), L("alert.agentNotFound.message", launcher.launchCommand()))
             return nil
         }
@@ -152,7 +164,7 @@ extension AppModel {
             lastAgent = kind
             UserDefaults.standard.set(kind.rawValue, forKey: "lastAgent")
         }
-        let terminal = makeTerminal(id: UUID(), cwd: cwd, command: command ?? launcher.launchCommand(prompt: prompt))
+        let terminal = makeTerminal(id: UUID(), cwd: cwd, command: command ?? launcher?.launchCommand(prompt: prompt))
         knownKinds[terminal.id] = kind
         if select {
             placeNewTerminal(terminal.id)

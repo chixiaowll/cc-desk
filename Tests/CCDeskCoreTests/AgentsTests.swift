@@ -157,7 +157,8 @@ final class AgentsTests: ZhHansTestCase {
         XCTAssertEqual(AgentAvailability.of(.codex, installed: []), .notInstalled)
         XCTAssertEqual(AgentAvailability.of(.pi, installed: [.pi]), .available)
         XCTAssertEqual(AgentAvailability.of(.codex, installed: [.pi]), .notInstalled)
-        XCTAssertEqual(AgentAvailability.of(.other, installed: [.pi]), .notInstalled)
+        // 普通终端只开 shell，总是可用。
+        XCTAssertEqual(AgentAvailability.of(.other, installed: [.pi]), .available)
         XCTAssertEqual(AgentAvailability.notInstalled.hint, "未安装")
         XCTAssertFalse(AgentAvailability.notInstalled.isEnabled)
         XCTAssertFalse(AgentAvailability.checking.isEnabled)

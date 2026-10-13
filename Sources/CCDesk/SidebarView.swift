@@ -51,6 +51,10 @@ struct SidebarView: View {
                     .help(L("toolbar.newSession.help"))
             }
             ToolbarItem {
+                Button { model.newTerminalHere() } label: { Image(systemName: "terminal") }
+                    .help(L("toolbar.newTerminal.help"))
+            }
+            ToolbarItem {
                 Button { model.showHistoryPalette = true } label: { Image(systemName: "clock") }
                     .help(L("toolbar.history.help"))
             }

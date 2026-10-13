@@ -710,3 +710,7 @@
 "switcher.hint.open" = "切换";
 "switcher.hint.adjacent" = "上一个 / 下一个";
 "switcher.current" = "当前";
+
+"newTerminal.title" = "新建终端";
+"menu.newTerminal" = "新建终端";
+"toolbar.newTerminal.help" = "在当前会话的目录打开新终端（⌘T）";
