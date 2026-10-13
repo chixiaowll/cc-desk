@@ -93,6 +93,8 @@ public enum AgentAvailability: Equatable, Sendable {
 
     /// `installed` 为检测到的已安装 agent（codex / pi）；nil 表示检测尚未完成。Claude 始终可用。
     public static func of(_ kind: AgentKind, installed: Set<AgentKind>?) -> AgentAvailability {
+        // 普通终端只开 shell，总是可用。
+        if kind == .other { return .available }
         guard AgentAdapters.adapter(for: kind) != nil else { return .notInstalled }
         if kind == .claude { return .available }
         guard let installed else { return .checking }

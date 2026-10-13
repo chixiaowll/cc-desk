@@ -49,7 +49,7 @@ final class AppModel: ObservableObject {
     /// 新建会话默认使用的 agent（上次使用的）；只会记住可启动的种类。
     @Published var lastAgent: AgentKind = {
         let stored = UserDefaults.standard.string(forKey: "lastAgent").flatMap(AgentKind.init(rawValue:))
-        return stored.flatMap { AgentAdapters.adapter(for: $0) != nil ? $0 : nil } ?? .claude
+        return stored.flatMap { AgentAdapters.adapter(for: $0) != nil || $0 == .other ? $0 : nil } ?? .claude
     }()
     /// 本机检测到的 codex / pi；nil 表示尚未检测完成。
     @Published var installedAgents: Set<AgentKind>?

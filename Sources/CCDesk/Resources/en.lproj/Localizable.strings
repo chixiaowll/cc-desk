@@ -710,3 +710,7 @@
 "switcher.hint.open" = "switch";
 "switcher.hint.adjacent" = "previous / next";
 "switcher.current" = "Current";
+
+"newTerminal.title" = "New Terminal";
+"menu.newTerminal" = "New Terminal";
+"toolbar.newTerminal.help" = "Open a new terminal in the current session's folder (⌘T)";
