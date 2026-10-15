@@ -74,3 +74,29 @@ final class RegistryReaderTests: XCTestCase {
         XCTAssertEqual(RegistryReader.readAll(directory: URL(fileURLWithPath: "/nonexistent/\(UUID())")), [])
     }
 }
+
+/// Claude Code 的后台任务：前台进程停放对话后，状态 / 会话 id / 名字取自 `kind: "bg"` 的那条登记。
+final class RegistryParkedJobTests: XCTestCase {
+    func testParkedInteractiveTakesStatusFromBackgroundJob() {
+        let interactive: [String: Any] = [
+            "pid": 22881, "sessionId": "7ee28d33", "cwd": "/p", "kind": "interactive", "status": "busy",
+            "statusUpdatedAt": 1000, "name": "old-name", "parkedJobId": "94e43ba7",
+        ]
+        let job: [String: Any] = [
+            "pid": 23402, "sessionId": "94e43ba7-300d", "cwd": "/p", "kind": "bg", "jobId": "94e43ba7",
+            "status": "idle", "statusUpdatedAt": 9000, "name": "发布流程梳理", "nameSource": "user",
+        ]
+        let other: [String: Any] = ["pid": 1, "sessionId": "s", "cwd": "/q", "kind": "interactive", "status": "busy"]
+        let entries = RegistryReader.entries([interactive, job, other])
+        XCTAssertEqual(entries.count, 2, "后台登记不单独成行")
+        let parked = entries[0]
+        XCTAssertEqual(parked.pid, 22881, "进程仍是前台那个（对应用户看到的终端）")
+        XCTAssertEqual(parked.sessionID, "94e43ba7-300d")
+        XCTAssertEqual(parked.status, .idle)
+        XCTAssertEqual(parked.name, "发布流程梳理")
+        XCTAssertEqual(parked.statusUpdatedAt, Date(timeIntervalSince1970: 9))
+        XCTAssertEqual(entries[1].status, .working)
+        // 后台任务已不在：照旧用前台自己的登记。
+        XCTAssertEqual(RegistryReader.entries([interactive]).first?.status, .working)
+    }
+}
