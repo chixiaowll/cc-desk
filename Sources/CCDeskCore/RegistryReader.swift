@@ -40,8 +40,31 @@ public enum RegistryReader {
         .appendingPathComponent(".claude/sessions", isDirectory: true)
 
     public static func parse(_ data: Data) -> RegistryEntry? {
-        guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              let pid = (obj["pid"] as? NSNumber)?.int32Value,
+        guard let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        return entry(obj)
+    }
+
+    /// 一组登记（同一目录下的所有文件）→ 会话。Claude Code 的「后台任务」：前台交互进程把对话停放到后台后，
+    /// 自己的登记带 `parkedJobId`、状态停在停放那一刻不再更新；真正跑这段对话的是 `kind: "bg"`、`jobId` 相同的
+    /// 后台进程（由 Claude 的守护进程托管，前台终端只是显示它）。这时会话的状态、会话 id、名字取自后台那条，
+    /// 进程与终端仍是前台那个（侧栏对应用户看到的终端）。后台登记本身不单独成行。
+    public static func entries(_ objects: [[String: Any]]) -> [RegistryEntry] {
+        var jobs: [String: [String: Any]] = [:]
+        for obj in objects where obj["kind"] as? String == "bg" {
+            if let job = obj["jobId"] as? String, !job.isEmpty { jobs[job] = obj }
+        }
+        return objects.compactMap { obj in
+            guard let job = obj["parkedJobId"] as? String, let bg = jobs[job] else { return entry(obj) }
+            var merged = obj
+            for key in ["sessionId", "status", "waitingFor", "statusUpdatedAt", "updatedAt", "name", "nameSource"] {
+                merged[key] = bg[key]
+            }
+            return entry(merged)
+        }
+    }
+
+    static func entry(_ obj: [String: Any]) -> RegistryEntry? {
+        guard let pid = (obj["pid"] as? NSNumber)?.int32Value,
               let sessionID = obj["sessionId"] as? String, !sessionID.isEmpty,
               let cwd = obj["cwd"] as? String, !cwd.isEmpty
         else { return nil }
@@ -86,10 +109,13 @@ public enum RegistryReader {
 
     public static func readAll(directory: URL = defaultDirectory) -> [RegistryEntry] {
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
-        return files
+        let objects = files
             .filter { $0.pathExtension == "json" }
             .sorted { $0.lastPathComponent < $1.lastPathComponent }
-            .compactMap { url in (try? Data(contentsOf: url)).flatMap(parse) }
+            .compactMap { url in
+                (try? Data(contentsOf: url)).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
+            }
+        return entries(objects)
     }
 }
 
