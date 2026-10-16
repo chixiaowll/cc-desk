@@ -108,6 +108,11 @@ public enum RegistryReader {
     }
 
     public static func readAll(directory: URL = defaultDirectory) -> [RegistryEntry] {
+        readAllWithJobs(directory: directory).entries
+    }
+
+    /// 会话，以及登记里的后台任务（停放关系与各后台任务）。
+    public static func readAllWithJobs(directory: URL = defaultDirectory) -> (entries: [RegistryEntry], jobs: ClaudeBackgroundJobs) {
         let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
         let objects = files
             .filter { $0.pathExtension == "json" }
@@ -115,7 +120,25 @@ public enum RegistryReader {
             .compactMap { url in
                 (try? Data(contentsOf: url)).flatMap { (try? JSONSerialization.jsonObject(with: $0)) as? [String: Any] }
             }
-        return entries(objects)
+        return (entries(objects), jobs(objects))
+    }
+
+    /// 登记里的后台任务：每个后台任务的会话 id → (任务 id, 进程)，以及停放关系（前台原会话 id → 后台任务会话 id）。
+    public static func jobs(_ objects: [[String: Any]]) -> ClaudeBackgroundJobs {
+        var result = ClaudeBackgroundJobs()
+        var sessionByJob: [String: String] = [:]
+        for obj in objects where obj["kind"] as? String == "bg" {
+            guard let job = obj["jobId"] as? String, !job.isEmpty, let sid = obj["sessionId"] as? String, !sid.isEmpty,
+                  let pid = (obj["pid"] as? NSNumber)?.int32Value else { continue }
+            result.bySession[sid] = .init(jobID: job, pid: pid)
+            sessionByJob[job] = sid
+        }
+        for obj in objects {
+            guard let job = obj["parkedJobId"] as? String, let original = obj["sessionId"] as? String,
+                  let target = sessionByJob[job], original != target else { continue }
+            result.parked[original] = target
+        }
+        return result
     }
 }
 
@@ -148,5 +171,51 @@ public struct RegistryStatusMemory: Sendable {
         }
         last = next
         return resolved
+    }
+}
+
+/// Claude Code 的后台任务（`kind: "bg"` 的登记）。
+public struct ClaudeBackgroundJobs: Equatable, Sendable {
+    public struct Job: Equatable, Sendable {
+        public let jobID: String
+        public let pid: Int32
+        public init(jobID: String, pid: Int32) {
+            self.jobID = jobID
+            self.pid = pid
+        }
+    }
+
+    /// 后台任务的会话 id → 任务。
+    public var bySession: [String: Job] = [:]
+    /// 前台原会话 id → 停放到的后台任务会话 id。
+    public var parked: [String: String] = [:]
+
+    public init(bySession: [String: Job] = [:], parked: [String: String] = [:]) {
+        self.bySession = bySession
+        self.parked = parked
+    }
+}
+
+/// 恢复 Claude 会话时用哪条命令（设计 §4.1）：被停放过的会话（前台进程把对话交给了后台任务）后半段只在后台任务的会话里，
+/// 按原会话 id `--resume` 会回到停放之前、看起来像丢了一大段。
+/// - 先按记下的停放关系换成后台任务的会话（可连续停放，最多跟 5 层）；
+/// - 那个后台任务还活着：`claude attach <任务 id>` 把它接到这个终端（不另起一个进程抢同一个会话）；
+/// - 已结束：`claude --resume <后台任务的会话 id>`（它的记录包含停放前的全部对话）。
+public enum ClaudeResume {
+    public static func target(sessionID: String, aliases: [String: String]) -> String {
+        var current = sessionID
+        var hops = 0
+        while let next = aliases[current], next != current, hops < 5 {
+            current = next
+            hops += 1
+        }
+        return current
+    }
+
+    public static func command(sessionID: String, aliases: [String: String],
+                               liveJobs: [String: ClaudeBackgroundJobs.Job]) -> (command: String, sessionID: String) {
+        let target = target(sessionID: sessionID, aliases: aliases)
+        if let job = liveJobs[target] { return ("claude attach \(ShellQuote.quote(job.jobID))", target) }
+        return (ClaudeAdapter().resumeCommand(sessionID: target), target)
     }
 }

@@ -51,6 +51,26 @@ extension AppModel {
         activateRevealing(rows[index])
     }
 
+    /// 轮询后记下 Claude 后台任务：存活的任务、新出现的停放关系（持久化，最多保留 200 条）。
+    func noteClaudeJobs(liveJobs: [String: ClaudeBackgroundJobs.Job], parked: [String: String]) {
+        claudeLiveJobs = liveJobs
+        var aliases = parkedAliases
+        for (original, target) in parked where aliases[original] != target { aliases[original] = target }
+        guard aliases != parkedAliases else { return }
+        if aliases.count > 200 { aliases = Dictionary(uniqueKeysWithValues: aliases.suffix(200).map { ($0.key, $0.value) }) }
+        parkedAliases = aliases
+        UserDefaults.standard.set(aliases, forKey: "claudeParkedAliases")
+        AssistantDiag.log("claude parked aliases: \(aliases.count)")
+    }
+
+    /// 恢复某个会话的命令与实际恢复的会话 id。Claude 走 `ClaudeResume`（被停放过的接回后台任务）；其他 agent 照旧。
+    func resumeCommand(kind: AgentKind, sessionID: String) -> (command: String, sessionID: String)? {
+        if kind == .claude {
+            return ClaudeResume.command(sessionID: sessionID, aliases: parkedAliases, liveJobs: claudeLiveJobs)
+        }
+        return AgentAdapters.adapter(for: kind).map { ($0.resumeCommand(sessionID: sessionID), sessionID) }
+    }
+
     /// ⌘T / 工具栏终端按钮：直接开一个普通终端（不弹窗）。目录取当前会话的目录，没有选中会话时取家目录。
     @discardableResult
     func newTerminalHere() -> UUID? {
@@ -180,11 +200,11 @@ extension AppModel {
     func resumeEnded(_ row: SidebarRow) {
         guard case .embedded(let tid) = row.session.host, row.session.status == .ended,
               let sid = row.session.sessionID, let terminal = pool.terminal(tid),
-              let adapter = AgentAdapters.adapter(for: row.session.kind) else { return }
+              let resume = resumeCommand(kind: row.session.kind, sessionID: sid) else { return }
         selectedID = row.id
         guard !isResumingEnded(row) else { return }
         resumingEnded[tid] = Date()
-        terminal.send(text: adapter.resumeCommand(sessionID: sid), submit: true)
+        terminal.send(text: resume.command, submit: true)
         terminal.view.window?.makeFirstResponder(terminal.view)
     }
 
@@ -275,8 +295,9 @@ extension AppModel {
                     self.alert(L("alert.processStillRunning.title"), L("alert.processStillRunning.message", Int(pid)))
                     return
                 }
-                let terminal = self.makeTerminal(id: UUID(), cwd: cwd, command: adapter.resumeCommand(sessionID: sid))
-                self.remember(terminal.id, sessionID: sid, kind: kind)
+                let resume = self.resumeCommand(kind: kind, sessionID: sid) ?? (adapter.resumeCommand(sessionID: sid), sid)
+                let terminal = self.makeTerminal(id: UUID(), cwd: cwd, command: resume.command)
+                self.remember(terminal.id, sessionID: resume.sessionID, kind: kind)
                 self.selectedID = "term:\(terminal.id.uuidString)"
                 self.saveWorkspace()
                 self.poll()
@@ -285,8 +306,8 @@ extension AppModel {
     }
 
     func copyResumeCommand(_ row: SidebarRow) {
-        guard let sid = row.session.sessionID, let adapter = AgentAdapters.adapter(for: row.session.kind) else { return }
-        let command = "cd \(ShellQuote.quote(row.session.cwd)) && \(adapter.resumeCommand(sessionID: sid))"
+        guard let sid = row.session.sessionID, let resume = resumeCommand(kind: row.session.kind, sessionID: sid) else { return }
+        let command = "cd \(ShellQuote.quote(row.session.cwd)) && \(resume.command)"
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(command, forType: .string)
     }
@@ -324,8 +345,8 @@ extension AppModel {
 
     /// 在历史会话的原目录新建内嵌终端执行对应 agent 的恢复命令并选中；已在运行则直接跳过去。
     func resumeHistory(_ item: HistoryItem) {
-        guard let adapter = AgentAdapters.adapter(for: item.kind) else { return }
-        if let row = groups.lazy.flatMap(\.rows).first(where: { $0.session.sessionID == item.sessionID }) {
+        guard let resume = resumeCommand(kind: item.kind, sessionID: item.sessionID) else { return }
+        if let row = groups.lazy.flatMap(\.rows).first(where: { $0.session.sessionID == resume.sessionID || $0.session.sessionID == item.sessionID }) {
             if row.session.status == .ended { resumeEnded(row) } else { activate(row) }
             return
         }
@@ -335,9 +356,9 @@ extension AppModel {
             alert(L("alert.directoryMissing.title"), cwd)
             return
         }
-        let terminal = makeTerminal(id: UUID(), cwd: cwd, command: adapter.resumeCommand(sessionID: item.sessionID))
-        remember(terminal.id, sessionID: item.sessionID, kind: item.kind)
-        liveSessionIDs.insert(item.sessionID)
+        let terminal = makeTerminal(id: UUID(), cwd: cwd, command: resume.command)
+        remember(terminal.id, sessionID: resume.sessionID, kind: item.kind)
+        liveSessionIDs.insert(resume.sessionID)
         selectedID = "term:\(terminal.id.uuidString)"
         rememberRecent(cwd)
         saveWorkspace()

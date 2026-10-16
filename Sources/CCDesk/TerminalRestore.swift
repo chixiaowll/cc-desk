@@ -29,7 +29,8 @@ struct TerminalRestore {
             cwdOf: { name in
                 TmuxNaming.terminalID(fromSessionName: name).flatMap { panes[$0]?.currentPath }.map(ProjectResolver.canonical)
             },
-            fallbackCwd: NSHomeDirectory())
+            fallbackCwd: NSHomeDirectory(),
+            aliases: (UserDefaults.standard.dictionary(forKey: "claudeParkedAliases") as? [String: String]) ?? [:])
         if tmux != nil {
             for id in plan.adopted {
                 TmuxHost.log("tmux: adopting unrecorded session \(TmuxNaming.sessionName(for: id))")
