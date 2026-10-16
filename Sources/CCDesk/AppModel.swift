@@ -20,6 +20,7 @@ final class AppModel: ObservableObject {
     var registryStatus = RegistryStatusMemory()
     @Published var selectedID: String? {
         didSet {
+            if selectedID != oldValue { AssistantDiag.log("select \(selectedID ?? "nil")") }
             if let id = selectedID {
                 clearUnread(id)
                 recentSelections = SessionSwitcher.noteSelected(id, in: recentSelections)

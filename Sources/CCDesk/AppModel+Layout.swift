@@ -18,6 +18,15 @@ extension AppModel {
 
     /// 选中变化时调用（selectedID 的 didSet）：选中的内嵌终端显示在布局里并成为焦点；
     /// 分离到独立窗口的终端不进布局，改为把它的窗口拿到最前（设计 §20.3）。
+    /// 每次轮询后核对：选中的是主窗口里的内嵌终端、但它不在布局里（选中当时这一行还没对应上终端、
+    /// 或别的原因没跟上），主窗格就会继续显示上一个会话。发现就补一次「布局跟随选中」并记日志。
+    func ensureLayoutShowsSelection() {
+        guard let tid = selectedTerminalID, pool.terminal(tid) != nil, !detachedWindows.owns(tid),
+              !panes.layout.contains(tid) else { return }
+        AssistantDiag.log("layout resync: selected \(tid.uuidString) was not shown (focused \(panes.layout.focused?.uuidString ?? "nil"))")
+        layoutFollowSelection()
+    }
+
     func layoutFollowSelection() {
         guard let tid = selectedTerminalID, pool.terminal(tid) != nil else { return }
         if detachedWindows.owns(tid) { return detachedWindows.bringToFront(tid) }
@@ -29,6 +38,9 @@ extension AppModel {
     /// 写回布局；变了才发布与保存（save = false 时只发布，如拖动分隔线的过程中）。
     func commitLayout(_ layout: PaneLayout, save: Bool = true) {
         guard layout != panes.layout else { return }
+        if layout.focused != panes.layout.focused {
+            AssistantDiag.log("layout focus \(layout.focused?.uuidString ?? "nil")")
+        }
         panes.layout = layout
         if save { saveWorkspace() }
     }

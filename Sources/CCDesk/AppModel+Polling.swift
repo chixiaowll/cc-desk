@@ -171,6 +171,7 @@ extension AppModel {
             return !(appVisible && key == selectedID)
         }
         rebuildGroups()
+        ensureLayoutShowsSelection()
 
         let rows = groups.flatMap(\.rows)
         let statuses = Dictionary(rows.map { ($0.id, $0.session.status) }, uniquingKeysWith: { a, _ in a })
