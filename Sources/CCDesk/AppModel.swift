@@ -61,6 +61,11 @@ final class AppModel: ObservableObject {
     @Published var historyEntries: [HistoryEntry] = []
     /// 快速切换会话面板（⌘P，设计 §32）。
     @Published var showSessionSwitcher = false
+    /// Claude 后台任务（设计 §4.1）：还活着的后台任务（会话 id → 任务），每次轮询更新。
+    var claudeLiveJobs: [String: ClaudeBackgroundJobs.Job] = [:]
+    /// 停放关系（前台原会话 id → 后台任务会话 id），记在 UserDefaults：前台进程退出后登记就没了，
+    /// 之后从历史 / 已结束的会话恢复时仍要知道该接哪个后台任务。
+    var parkedAliases: [String: String] = (UserDefaults.standard.dictionary(forKey: "claudeParkedAliases") as? [String: String]) ?? [:]
     /// 最近选中过的会话 id（新的在前）：快速切换默认选中上一个。
     var recentSelections: [String] = []
     @Published var showHistoryPalette = false {

@@ -44,9 +44,14 @@ public enum TerminalRestorePlanner {
     }
 
     /// 没有存活会话时新建终端要执行的命令。
-    public static func command(for entry: WorkspaceEntry) -> String? {
-        let adapter = kind(for: entry).flatMap(AgentAdapters.adapter(for:))
-        if let sid = entry.sessionID { return adapter?.resumeCommand(sessionID: sid) }
+    /// Claude 会话先按停放关系换成后台任务的会话（`ClaudeResume`；重启后后台任务已不在，只能 `--resume`）。
+    public static func command(for entry: WorkspaceEntry, aliases: [String: String] = [:]) -> String? {
+        let kind = kind(for: entry)
+        let adapter = kind.flatMap(AgentAdapters.adapter(for:))
+        if let sid = entry.sessionID {
+            if kind == .claude { return ClaudeResume.command(sessionID: sid, aliases: aliases, liveJobs: [:]).command }
+            return adapter?.resumeCommand(sessionID: sid)
+        }
         return adapter?.launchCommand()
     }
 
@@ -57,12 +62,13 @@ public enum TerminalRestorePlanner {
     public static func plan(entries: [WorkspaceEntry], liveSessions: [String],
                             directoryExists: (String) -> Bool,
                             cwdOf: (String) -> String? = { _ in nil },
-                            fallbackCwd: String = NSHomeDirectory()) -> TerminalRestorePlan {
+                            fallbackCwd: String = NSHomeDirectory(),
+                            aliases: [String: String] = [:]) -> TerminalRestorePlan {
         let live = Set(liveSessions.compactMap(TmuxNaming.terminalID(fromSessionName:)))
         var items = entries.map { entry -> TerminalRestoreItem in
             if live.contains(entry.terminalID) { return TerminalRestoreItem(entry: entry, decision: .attach) }
             guard directoryExists(entry.cwd) else { return TerminalRestoreItem(entry: entry, decision: .missing) }
-            return TerminalRestoreItem(entry: entry, decision: .create(command: command(for: entry)))
+            return TerminalRestoreItem(entry: entry, decision: .create(command: command(for: entry, aliases: aliases)))
         }
         var known = Set(entries.map(\.terminalID))
         var adopted: [UUID] = []

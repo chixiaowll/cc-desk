@@ -100,3 +100,27 @@ final class RegistryParkedJobTests: XCTestCase {
         XCTAssertEqual(RegistryReader.entries([interactive]).first?.status, .working)
     }
 }
+
+final class ClaudeResumeTests: XCTestCase {
+    func testJobsAndParkedAliases() {
+        let interactive: [String: Any] = ["pid": 1, "sessionId": "orig", "cwd": "/p", "kind": "interactive",
+                                          "status": "busy", "parkedJobId": "j1"]
+        let job: [String: Any] = ["pid": 2, "sessionId": "bgsess", "cwd": "/p", "kind": "bg", "jobId": "j1", "status": "idle"]
+        let jobs = RegistryReader.jobs([interactive, job])
+        XCTAssertEqual(jobs.bySession["bgsess"], .init(jobID: "j1", pid: 2))
+        XCTAssertEqual(jobs.parked, ["orig": "bgsess"])
+    }
+
+    func testResumeCommandFollowsParkingAndAttachesLiveJobs() {
+        let aliases = ["orig": "bgsess", "bgsess": "bg2"]
+        XCTAssertEqual(ClaudeResume.target(sessionID: "orig", aliases: aliases), "bg2")
+        let live = ["bg2": ClaudeBackgroundJobs.Job(jobID: "j9", pid: 5)]
+        XCTAssertEqual(ClaudeResume.command(sessionID: "orig", aliases: aliases, liveJobs: live).command, "claude attach 'j9'")
+        let ended = ClaudeResume.command(sessionID: "orig", aliases: aliases, liveJobs: [:])
+        XCTAssertEqual(ended.command, "claude --resume 'bg2'")
+        XCTAssertEqual(ended.sessionID, "bg2")
+        XCTAssertEqual(ClaudeResume.command(sessionID: "plain", aliases: [:], liveJobs: [:]).command, "claude --resume 'plain'")
+        // 环形的别名不会死循环。
+        XCTAssertEqual(ClaudeResume.target(sessionID: "a", aliases: ["a": "b", "b": "a"]).count, 1)
+    }
+}

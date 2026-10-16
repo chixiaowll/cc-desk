@@ -21,8 +21,9 @@ extension AppModel {
         let agentIndex = self.agentIndex
         queue.async { [weak self] in
             guard let self else { return }
-            let registry = RegistryReader.readAll()
+            let (registry, claudeJobs) = RegistryReader.readAllWithJobs()
             let processes = SystemProbe.processTable()
+            let liveJobs = claudeJobs.bySession.filter { processes.isAlive($0.value.pid) }
             let hooks = HookStateReader.readAll()
             self.openCodeMirror.sync()
             var fallback: [String: (kind: AgentKind, sessionID: String)] = [:]
@@ -54,6 +55,7 @@ extension AppModel {
                 if let meta { titles[sid] = meta }
             }
             DispatchQueue.main.async { [weak self] in
+                self?.noteClaudeJobs(liveJobs: liveJobs, parked: claudeJobs.parked)
                 self?.apply(registry: registry, processes: processes, agents: agents, projects: projects, titles: titles)
             }
         }
@@ -76,12 +78,14 @@ extension AppModel {
         guard !refreshingHistory else { return }
         refreshingHistory = true
         let live = liveSessionIDs
+        // 被停放过的 Claude 会话：后半段在后台任务的会话里，不单独列出停放前的旧版本（选它会恢复成旧的）。
+        let superseded = Set(parkedAliases.keys)
         let resolver = self.resolver
         let transcripts = self.transcripts
         queue.async { [weak self] in
             guard let self else { return }
             self.openCodeMirror.sync()
-            let items = (transcripts.history(excluding: live) + self.agentIndex.history(excluding: live))
+            let items = (transcripts.history(excluding: live.union(superseded)) + self.agentIndex.history(excluding: live))
                 .sorted { $0.modifiedAt > $1.modifiedAt }
             let entries = items.map { item -> HistoryEntry in
                 let root = resolver.resolve(item.cwd).root
