@@ -200,7 +200,7 @@ public struct ClaudeBackgroundJobs: Equatable, Sendable {
 /// 按原会话 id `--resume` 会回到停放之前、看起来像丢了一大段。
 /// - 先按记下的停放关系换成后台任务的会话（可连续停放，最多跟 5 层）；
 /// - 那个后台任务还活着：`claude attach <任务 id>` 把它接到这个终端（不另起一个进程抢同一个会话）；
-/// - 已结束：`claude --resume <后台任务的会话 id>`（它的记录包含停放前的全部对话）。
+/// - 已结束：`claude --resume <后台任务的会话 id>`（停放之后的内容只在这里；开头可能是停放前对话的摘要而非全文）。
 public enum ClaudeResume {
     public static func target(sessionID: String, aliases: [String: String]) -> String {
         var current = sessionID
