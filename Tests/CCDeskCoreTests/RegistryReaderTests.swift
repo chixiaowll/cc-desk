@@ -124,3 +124,16 @@ final class ClaudeResumeTests: XCTestCase {
         XCTAssertEqual(ClaudeResume.target(sessionID: "a", aliases: ["a": "b", "b": "a"]).count, 1)
     }
 }
+
+final class ClaudeTranscriptCheckTests: XCTestCase {
+    func testExistsOnlyWithTranscriptFile() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("ct-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root.appendingPathComponent("-p-app"), withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try Data("{}\n".utf8).write(to: root.appendingPathComponent("-p-app/real.jsonl"))
+        XCTAssertTrue(ClaudeTranscriptCheck.exists(sessionID: "real", root: root))
+        XCTAssertFalse(ClaudeTranscriptCheck.exists(sessionID: "never-started", root: root))
+        XCTAssertFalse(ClaudeTranscriptCheck.exists(sessionID: "../x", root: root))
+        XCTAssertFalse(ClaudeTranscriptCheck.exists(sessionID: "", root: root))
+    }
+}

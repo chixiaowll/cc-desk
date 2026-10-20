@@ -132,3 +132,14 @@ public final class TranscriptIndex {
         return fresh
     }
 }
+
+/// 某个 Claude 会话在本机有没有对话记录（`~/.claude/projects/*/<id>.jsonl`）。
+/// 启动失败 / 还没说过话的 claude 进程也会登记一个会话 id，但从不写记录，不能当作这个终端的会话。
+public enum ClaudeTranscriptCheck {
+    public static func exists(sessionID: String, root: URL = TranscriptIndex.defaultRoot,
+                              fileManager: FileManager = .default) -> Bool {
+        guard !sessionID.isEmpty, !sessionID.contains("/") else { return false }
+        let dirs = (try? fileManager.contentsOfDirectory(atPath: root.path)) ?? []
+        return dirs.contains { fileManager.fileExists(atPath: root.appendingPathComponent($0).appendingPathComponent(sessionID + ".jsonl").path) }
+    }
+}

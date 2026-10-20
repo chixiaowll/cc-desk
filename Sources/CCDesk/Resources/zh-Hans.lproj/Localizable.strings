@@ -714,3 +714,6 @@
 "newTerminal.title" = "新建终端";
 "menu.newTerminal" = "新建终端";
 "toolbar.newTerminal.help" = "在当前会话的目录打开新终端（⌘T）";
+
+"alert.noConversation.title" = "找不到这段对话";
+"alert.noConversation.message" = "会话 %@ 在本机没有对话记录（可能是启动后没说过话就退出了）。可以从历史里选择要恢复的对话。";
