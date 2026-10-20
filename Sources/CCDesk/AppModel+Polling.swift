@@ -21,9 +21,11 @@ extension AppModel {
         let agentIndex = self.agentIndex
         queue.async { [weak self] in
             guard let self else { return }
-            let (registry, claudeJobs) = RegistryReader.readAllWithJobs()
+            let (interactive, claudeJobs) = RegistryReader.readAllWithJobs()
             let processes = SystemProbe.processTable()
             let liveJobs = claudeJobs.bySession.filter { processes.isAlive($0.value.pid) }
+            // 终端里 `claude attach <任务>` 的客户端：按它接的后台任务显示。
+            let registry = interactive + ClaudeAttachClients.entries(processes: processes, jobs: liveJobs)
             let hooks = HookStateReader.readAll()
             self.openCodeMirror.sync()
             var fallback: [String: (kind: AgentKind, sessionID: String)] = [:]
