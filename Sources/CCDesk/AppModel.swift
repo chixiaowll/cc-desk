@@ -63,6 +63,8 @@ final class AppModel: ObservableObject {
     @Published var showSessionSwitcher = false
     /// Claude 后台任务（设计 §4.1）：还活着的后台任务（会话 id → 任务），每次轮询更新。
     var claudeLiveJobs: [String: ClaudeBackgroundJobs.Job] = [:]
+    /// 确认有对话记录的 Claude 会话 id（缓存）。
+    var claudeTranscriptSeen: Set<String> = []
     /// 停放关系（前台原会话 id → 后台任务会话 id），记在 UserDefaults：前台进程退出后登记就没了，
     /// 之后从历史 / 已结束的会话恢复时仍要知道该接哪个后台任务。
     var parkedAliases: [String: String] = (UserDefaults.standard.dictionary(forKey: "claudeParkedAliases") as? [String: String]) ?? [:]

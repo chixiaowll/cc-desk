@@ -714,3 +714,6 @@
 "newTerminal.title" = "New Terminal";
 "menu.newTerminal" = "New Terminal";
 "toolbar.newTerminal.help" = "Open a new terminal in the current session's folder (⌘T)";
+
+"alert.noConversation.title" = "Conversation not found";
+"alert.noConversation.message" = "Session %@ has no conversation on this Mac (it may have exited before anything was said). Pick the conversation to resume from History.";

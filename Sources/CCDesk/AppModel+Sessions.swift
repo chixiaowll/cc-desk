@@ -63,6 +63,14 @@ extension AppModel {
         AssistantDiag.log("claude parked aliases: \(aliases.count)")
     }
 
+    /// 有对话记录的 Claude 会话（只缓存「有」：没有的可能稍后才写出来）。
+    func claudeSessionHasTranscript(_ sid: String) -> Bool {
+        if claudeTranscriptSeen.contains(sid) { return true }
+        guard ClaudeTranscriptCheck.exists(sessionID: sid) else { return false }
+        claudeTranscriptSeen.insert(sid)
+        return true
+    }
+
     /// 恢复某个会话的命令与实际恢复的会话 id。Claude 走 `ClaudeResume`（被停放过的接回后台任务）；其他 agent 照旧。
     func resumeCommand(kind: AgentKind, sessionID: String) -> (command: String, sessionID: String)? {
         if kind == .claude {
@@ -203,6 +211,11 @@ extension AppModel {
               let resume = resumeCommand(kind: row.session.kind, sessionID: sid) else { return }
         selectedID = row.id
         guard !isResumingEnded(row) else { return }
+        // 要恢复的 Claude 会话既没有对话记录、也不是活着的后台任务：发出去只会得到「No conversation found」。
+        if row.session.kind == .claude, claudeLiveJobs[resume.sessionID] == nil, !claudeSessionHasTranscript(resume.sessionID) {
+            AssistantDiag.log("resume skipped: no transcript for \(resume.sessionID)")
+            return alert(L("alert.noConversation.title"), L("alert.noConversation.message", resume.sessionID))
+        }
         resumingEnded[tid] = Date()
         terminal.send(text: resume.command, submit: true)
         terminal.view.window?.makeFirstResponder(terminal.view)

@@ -310,7 +310,13 @@ extension AppModel {
                 // 换了一种 agent：旧 sessionId 不再适用。
                 if knownKinds[tid] != s.kind { knownSessionIDs[tid] = nil }
                 knownKinds[tid] = s.kind
-                if let sid = s.sessionID { knownSessionIDs[tid] = sid }
+                if let sid = s.sessionID, sid != knownSessionIDs[tid] {
+                    // Claude：只记有对话记录（或是后台任务）的会话；启动失败 / 还没说过话的进程登记的新 id 不覆盖原来的，
+                    // 否则之后「恢复」会去找一段不存在的对话。记录写出来以后下一轮再记。
+                    if s.kind != .claude || claudeLiveJobs[sid] != nil || claudeSessionHasTranscript(sid) {
+                        knownSessionIDs[tid] = sid
+                    }
+                }
                 endedSessionIDs[tid] = nil
                 if resumingEnded[tid] != nil { resumingEnded[tid] = nil }
             } else if s.kind == .other, s.status == .unknown, observedAgent.contains(tid) {
