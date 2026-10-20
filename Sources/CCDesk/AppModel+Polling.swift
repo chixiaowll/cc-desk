@@ -78,8 +78,9 @@ extension AppModel {
         guard !refreshingHistory else { return }
         refreshingHistory = true
         let live = liveSessionIDs
-        // 被停放过的 Claude 会话：后半段在后台任务的会话里，不单独列出停放前的旧版本（选它会恢复成旧的）。
-        let superseded = Set(parkedAliases.keys)
+        // 被停放过的 Claude 会话：历史里保留原会话（标题、目录都在它的记录里；点它恢复时 `ClaudeResume` 会接回后台任务），
+        // 不再单独列出后台任务自己的会话，免得同一段对话出现两次。
+        let superseded = Set(parkedAliases.values)
         let resolver = self.resolver
         let transcripts = self.transcripts
         queue.async { [weak self] in
