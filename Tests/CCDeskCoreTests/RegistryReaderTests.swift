@@ -137,3 +137,28 @@ final class ClaudeTranscriptCheckTests: XCTestCase {
         XCTAssertFalse(ClaudeTranscriptCheck.exists(sessionID: "", root: root))
     }
 }
+
+final class ClaudeAttachClientsTests: XCTestCase {
+    func testAttachClientShowsItsBackgroundJob() {
+        XCTAssertEqual(ClaudeAttachClients.jobID(argv: ["claude", "attach", "4df349c8"]), "4df349c8")
+        XCTAssertEqual(ClaudeAttachClients.jobID(argv: ["/opt/x/claude.exe", "attach", "j1"]), "j1")
+        XCTAssertNil(ClaudeAttachClients.jobID(argv: ["claude", "--resume", "x"]))
+        XCTAssertNil(ClaudeAttachClients.jobID(argv: ["claude", "attach", "--help"]))
+
+        let bgObj: [String: Any] = ["pid": 66801, "sessionId": "4df349c8-full", "cwd": "/p/app", "kind": "bg", "jobId": "4df349c8",
+                                    "status": "busy", "name": "PRD (2)", "statusUpdatedAt": 5000]
+        let jobs = RegistryReader.jobs([bgObj]).bySession
+        let table = ProcessTable(byPID: [
+            56911: ProcInfo(pid: 56911, ppid: 1, tty: "ttys033", command: "claude", args: "claude attach 4df349c8"),
+            70000: ProcInfo(pid: 70000, ppid: 1, tty: nil, command: "claude", args: "claude attach 4df349c8"),
+            70001: ProcInfo(pid: 70001, ppid: 1, tty: "ttys040", command: "claude", args: "claude attach missing"),
+        ])
+        let entries = ClaudeAttachClients.entries(processes: table, jobs: jobs)
+        XCTAssertEqual(entries.count, 1, "没有 tty / 对不上后台任务的不算")
+        XCTAssertEqual(entries.first?.pid, 56911)
+        XCTAssertEqual(entries.first?.sessionID, "4df349c8-full")
+        XCTAssertEqual(entries.first?.status, .working)
+        XCTAssertEqual(entries.first?.name, "PRD (2)")
+        XCTAssertEqual(entries.first?.cwd, "/p/app")
+    }
+}

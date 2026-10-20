@@ -63,12 +63,12 @@ public enum RegistryReader {
         }
     }
 
-    static func entry(_ obj: [String: Any]) -> RegistryEntry? {
+    static func entry(_ obj: [String: Any], allowBackground: Bool = false) -> RegistryEntry? {
         guard let pid = (obj["pid"] as? NSNumber)?.int32Value,
               let sessionID = obj["sessionId"] as? String, !sessionID.isEmpty,
               let cwd = obj["cwd"] as? String, !cwd.isEmpty
         else { return nil }
-        if let kind = obj["kind"] as? String, kind != "interactive" { return nil }
+        if let kind = obj["kind"] as? String, kind != "interactive", !(allowBackground && kind == "bg") { return nil }
         if (obj["spare"] as? Bool) == true { return nil }
 
         let raw = obj["status"] as? String
@@ -130,7 +130,7 @@ public enum RegistryReader {
         for obj in objects where obj["kind"] as? String == "bg" {
             guard let job = obj["jobId"] as? String, !job.isEmpty, let sid = obj["sessionId"] as? String, !sid.isEmpty,
                   let pid = (obj["pid"] as? NSNumber)?.int32Value else { continue }
-            result.bySession[sid] = .init(jobID: job, pid: pid)
+            result.bySession[sid] = .init(jobID: job, pid: pid, entry: entry(obj, allowBackground: true))
             sessionByJob[job] = sid
         }
         for obj in objects {
@@ -179,10 +179,15 @@ public struct ClaudeBackgroundJobs: Equatable, Sendable {
     public struct Job: Equatable, Sendable {
         public let jobID: String
         public let pid: Int32
-        public init(jobID: String, pid: Int32) {
+        /// 后台任务自己的登记（状态、名字、目录）；比较时不看它。
+        public let entry: RegistryEntry?
+        public init(jobID: String, pid: Int32, entry: RegistryEntry? = nil) {
             self.jobID = jobID
             self.pid = pid
+            self.entry = entry
         }
+
+        public static func == (a: Job, b: Job) -> Bool { a.jobID == b.jobID && a.pid == b.pid }
     }
 
     /// 后台任务的会话 id → 任务。
@@ -217,5 +222,30 @@ public enum ClaudeResume {
         let target = target(sessionID: sessionID, aliases: aliases)
         if let job = liveJobs[target] { return ("claude attach \(ShellQuote.quote(job.jobID))", target) }
         return (ClaudeAdapter().resumeCommand(sessionID: target), target)
+    }
+}
+
+/// `claude attach <任务 id>`：把后台任务接到某个终端里显示的客户端进程。它自己不登记会话，
+/// 侧栏这一行按它接的后台任务显示（状态、会话 id、名字取自后台任务的登记，进程用 attach 客户端，对应这个终端）。
+public enum ClaudeAttachClients {
+    /// 命令行是 `claude attach <id>`（可执行名为 claude / claude.exe）时返回 id。
+    public static func jobID(argv: [String]) -> String? {
+        guard argv.count >= 3 else { return nil }
+        let exe = (argv[0] as NSString).lastPathComponent
+        guard exe == "claude" || exe == "claude.exe", argv[1] == "attach", !argv[2].hasPrefix("-") else { return nil }
+        return argv[2]
+    }
+
+    /// 进程表里 attach 客户端（有 tty 的）→ 合成的会话登记；对不上活着的后台任务的不算。
+    public static func entries(processes: ProcessTable, jobs: [String: ClaudeBackgroundJobs.Job]) -> [RegistryEntry] {
+        let byJob = Dictionary(jobs.values.map { ($0.jobID, $0) }, uniquingKeysWith: { a, _ in a })
+        return processes.byPID.values.sorted { $0.pid < $1.pid }.compactMap { p in
+            guard p.tty != nil, let id = jobID(argv: p.argv),
+                  let job = byJob[id] ?? byJob.first(where: { $0.key.hasPrefix(id) || id.hasPrefix($0.key) })?.value,
+                  let bg = job.entry else { return nil }
+            return RegistryEntry(pid: p.pid, sessionID: bg.sessionID, cwd: bg.cwd, name: bg.name, nameIsDerived: bg.nameIsDerived,
+                                 status: bg.status, statusUpdatedAt: bg.statusUpdatedAt, entrypoint: bg.entrypoint,
+                                 rawStatus: bg.rawStatus, backgroundWork: bg.backgroundWork)
+        }
     }
 }
