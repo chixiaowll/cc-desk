@@ -80,6 +80,8 @@ public enum SessionHost: Equatable, Sendable {
     case other(tty: String?)
     /// 恢复时原目录已不存在的占位。
     case missing(terminalID: UUID)
+    /// Claude Code 的后台任务（`kind: "bg"`），还没接到任何终端里；点它会开一个终端 `claude attach` 接回（设计 §34）。
+    case background(jobID: String)
 
     public var isEmbedded: Bool {
         if case .embedded = self { return true }

@@ -24,6 +24,42 @@ extension AppModel {
             }
         case .missing:
             break
+        case .background(let jobID):
+            attachBackgroundJob(jobID, cwd: row.session.cwd)
+        }
+    }
+
+    /// 后台任务：开一个终端 `claude attach <任务>` 接回（下一轮轮询起这一行就变成这个终端里的会话）。
+    func attachBackgroundJob(_ jobID: String, cwd: String) {
+        var isDir: ObjCBool = false
+        let dir = FileManager.default.fileExists(atPath: cwd, isDirectory: &isDir) && isDir.boolValue ? cwd : NSHomeDirectory()
+        AssistantDiag.log("attach background job \(jobID)")
+        newSession(cwd: dir, kind: .claude, command: "claude attach \(ShellQuote.quote(jobID))", select: true)
+    }
+
+    /// 停止后台任务（`claude stop <任务>`：对话会保留，之后还能 attach / 从历史恢复）。在处理中时先确认。
+    func stopBackgroundJob(_ row: SidebarRow) {
+        guard case .background(let jobID) = row.session.host else { return }
+        if row.session.status.isActive,
+           !confirm(L("confirm.stopJob.title", row.displayName), L("confirm.stopJob.message", row.session.status.label)) { return }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            var failure: String?
+            if let exe = AssistantClient.shared.resolvedClaude() {
+                var env = LaunchSpec.sanitizedEnvironment(base: ProcessInfo.processInfo.environment)
+                if let path = exe.searchPath { env["PATH"] = path }
+                switch ProcessRunner.run(exe.path, ["stop", jobID], environment: env, cwd: nil, timeout: 20) {
+                case .finished: break
+                case .failed(let message): failure = message
+                case .timedOut: failure = L("mcp.check.timeout")
+                }
+            } else {
+                failure = L("mcp.check.noClaude")
+            }
+            AssistantDiag.log("stop background job \(jobID) ok=\(failure == nil)")
+            DispatchQueue.main.async {
+                if let failure { self?.alert(L("alert.stopJob.failed"), failure) }
+                self?.poll()
+            }
         }
     }
 
