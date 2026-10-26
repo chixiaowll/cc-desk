@@ -297,3 +297,32 @@ public enum HistoryGrouping {
             .sorted { $0.modifiedAt > $1.modifiedAt }
     }
 }
+
+/// 侧栏分区（设计 §35）：「进行中」在上，「不活跃」在下（默认收起）。
+/// 目录里任一会话在处理 / 等批准 / 未读 / 是当前选中的，或 24 小时内有过状态变化，整组算进行中；其余算不活跃。
+/// 两区内部都保持固定顺序（`SidebarOrder`）。
+public enum SidebarSections {
+    public static let inactiveAfter: TimeInterval = 24 * 3600
+
+    public static func isActive(_ row: SidebarRow, selectedID: String?, now: Date) -> Bool {
+        if row.id == selectedID { return true }
+        if case .missing = row.session.host { return false }
+        if row.showsUnread || row.session.status.isActive { return true }
+        let changed = row.session.statusChangedAt
+        return changed != .distantPast && now.timeIntervalSince(changed) < inactiveAfter
+    }
+
+    public static func split(_ groups: [SessionGroup], selectedID: String?, now: Date)
+        -> (active: [SessionGroup], inactive: [SessionGroup]) {
+        var active: [SessionGroup] = []
+        var inactive: [SessionGroup] = []
+        for group in groups {
+            if group.rows.contains(where: { isActive($0, selectedID: selectedID, now: now) }) {
+                active.append(group)
+            } else {
+                inactive.append(group)
+            }
+        }
+        return (active, inactive)
+    }
+}

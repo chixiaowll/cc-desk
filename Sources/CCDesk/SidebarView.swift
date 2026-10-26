@@ -18,15 +18,18 @@ struct SidebarView: View {
     var body: some View {
         let theme = themes.theme(for: colorScheme)
         let groups = model.groups
+        let sections = SidebarSections.split(groups, selectedID: model.selectedID, now: clock.now)
         VStack(spacing: 0) {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
-                        let collapsed = model.collapsed.contains(group.id)
-                        let previousExpanded = index > 0 && !model.collapsed.contains(groups[index - 1].id)
-                        GroupSectionView(model: model, group: group, collapsed: collapsed, now: clock.now, theme: theme)
-                            .padding(.top, previousExpanded ? 2 : 0)
-                            .padding(.bottom, collapsed ? 0 : 8)
+                    groupList(sections.active, theme: theme)
+                    if !sections.inactive.isEmpty {
+                        InactiveSectionHeader(count: sections.inactive.reduce(0) { $0 + $1.rows.count },
+                                              expanded: model.inactiveExpanded, theme: theme) {
+                            withAnimation(.easeInOut(duration: 0.15)) { model.inactiveExpanded.toggle() }
+                        }
+                        .padding(.top, sections.active.isEmpty ? 0 : 6)
+                        if model.inactiveExpanded { groupList(sections.inactive, theme: theme) }
                     }
                 }
                 .padding(.horizontal, 12)
@@ -64,6 +67,102 @@ struct SidebarView: View {
             }
             ToolbarItem { AssistantResultsButton(work: model.work, companion: model.companion) }
         }
+    }
+}
+
+extension SidebarView {
+    /// 一串目录：只有一个会话的目录合并成一行（设计 §35），其余照旧「目录行 + 会话行」。
+    @ViewBuilder
+    func groupList(_ groups: [SessionGroup], theme: Theme) -> some View {
+        ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
+            if group.rows.count == 1, let row = group.rows.first {
+                SingleSessionGroupRow(model: model, group: group, row: row, now: clock.now, theme: theme)
+                    .padding(.bottom, 2)
+            } else {
+                let collapsed = model.collapsed.contains(group.id)
+                let previousExpanded = index > 0 && groups[index - 1].rows.count > 1 && !model.collapsed.contains(groups[index - 1].id)
+                GroupSectionView(model: model, group: group, collapsed: collapsed, now: clock.now, theme: theme)
+                    .padding(.top, previousExpanded ? 2 : 0)
+                    .padding(.bottom, collapsed ? 0 : 8)
+            }
+        }
+    }
+}
+
+/// 「不活跃 · N」分区标题：整行点击展开 / 收起。
+struct InactiveSectionHeader: View {
+    let count: Int
+    let expanded: Bool
+    let theme: Theme
+    let toggle: () -> Void
+    @State private var hovering = false
+    @Environment(\.uiScale) private var uiScale
+
+    var body: some View {
+        Button(action: toggle) {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.right")
+                    .uiFont(size: 9, weight: .semibold)
+                    .rotationEffect(.degrees(expanded ? 90 : 0))
+                    .foregroundStyle(theme.fg3)
+                    .frame(width: 12)
+                Text(L("sidebar.inactive", count))
+                    .uiFont(size: 11.5, weight: .semibold)
+                    .foregroundStyle(theme.fg3)
+                Spacer()
+            }
+            .padding(.horizontal, 10)
+            .frame(height: uiScale.metric(26))
+            .background(RoundedRectangle(cornerRadius: 7).fill(hovering ? theme.hover : Color.clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .help(L("sidebar.inactive.help"))
+    }
+}
+
+/// 只有一个会话的目录：不单独占目录行，直接一行会话（第二行开头带项目名）。目录行上的操作（在此目录新建、
+/// 历史、上下移动）放进右键菜单；拖拽这一行到别的目录行 / 会话行上即移动整个目录。
+struct SingleSessionGroupRow: View {
+    @ObservedObject var model: AppModel
+    let group: SessionGroup
+    let row: SidebarRow
+    let now: Date
+    let theme: Theme
+    @AppStorage(SidebarModelPreference.defaultsKey) private var showModel = true
+    @State private var dropTargeted = false
+
+    private var projectName: String {
+        group.branch.map { "\(group.title) (\($0))" } ?? group.title
+    }
+
+    var body: some View {
+        SessionRowView(row: row, selected: row.id == model.selectedID, now: now,
+                       appIcon: HostApps.icon(appPath: model.hostAppPaths[row.id], host: row.session.host),
+                       theme: theme,
+                       onResume: row.session.host.isEmbedded && row.session.status == .ended
+                           && !model.isResumingEnded(row) ? { model.resumeEnded(row) } : nil,
+                       showAgentLabel: model.showAgentLabel,
+                       showModel: showModel,
+                       detached: row.session.host.terminalID.map(model.isDetached) ?? false,
+                       shortcut: model.commandHeld ? model.shortcutNumber(of: row.id) : nil,
+                       tokens: model.tokenTooltip(for: row),
+                       projectName: projectName)
+            .onTapGesture { model.activate(row) }
+            .contextMenu {
+                RowMenu(model: model, row: row)
+                Divider()
+                Menu(L("sidebar.newInProject", group.title)) { AgentLaunchMenu(model: model, cwd: group.id) }
+                Button(L("sidebar.history.help")) { model.showHistoryPalette = true }
+                MoveMenu { model.moveGroup(group.id, $0) }
+            }
+            .draggable("row:\(row.id)")
+            .dropDestination(for: String.self) { items, _ in
+                items.first.map { model.dropForReorder($0, ontoGroup: group.id, ontoRow: nil) } ?? false
+            } isTargeted: { dropTargeted = $0 }
+            .overlay(alignment: .top) { DropMarker(visible: dropTargeted, theme: theme) }
+            .help(group.id.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
     }
 }
 

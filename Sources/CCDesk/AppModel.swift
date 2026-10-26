@@ -44,6 +44,10 @@ final class AppModel: ObservableObject {
     var commandMonitor: Any?
     /// 每次修饰键 / 按键变化加一，用来取消还没到时间的「显示编号」。
     var commandHintToken = 0
+    /// 「不活跃」分区是否展开（默认收起，记在 UserDefaults）。
+    @Published var inactiveExpanded: Bool = UserDefaults.standard.bool(forKey: "sidebarInactiveExpanded") {
+        didSet { UserDefaults.standard.set(inactiveExpanded, forKey: "sidebarInactiveExpanded") }
+    }
     @Published var collapsed: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "collapsedGroups") ?? []) {
         didSet { UserDefaults.standard.set(Array(collapsed), forKey: "collapsedGroups") }
     }
@@ -274,8 +278,21 @@ final class AppModel: ObservableObject {
 
     /// ⌘1–9 对应的会话：侧栏里从上到下的所有行（收起的组也算，跳过去时自动展开），最多 9 个。
     var numberedRows: [SidebarRow] {
-        Array(groups.flatMap(\.rows).prefix(9))
+        Array(orderedRows.prefix(9))
     }
+
+    /// 侧栏分区（设计 §35）：进行中 / 不活跃。
+    var sidebarSections: (active: [SessionGroup], inactive: [SessionGroup]) {
+        SidebarSections.split(groups, selectedID: selectedID, now: clock.now)
+    }
+
+    /// 侧栏从上到下的顺序（进行中在前、不活跃在后），⌘1–9、⌘[ / ⌘]、快速切换都按它。
+    var orderedGroups: [SessionGroup] {
+        let sections = sidebarSections
+        return sections.active + sections.inactive
+    }
+
+    var orderedRows: [SidebarRow] { orderedGroups.flatMap(\.rows) }
 
     /// 侧栏里这一行的 ⌘ 编号（1–9），没有编号时 nil。
     func shortcutNumber(of rowID: String) -> Int? {

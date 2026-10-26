@@ -143,12 +143,13 @@ extension AppModel {
         if let group = groups.first(where: { $0.rows.contains { $0.id == row.id } }), collapsed.contains(group.id) {
             collapsed.remove(group.id)
         }
+        // 不活跃分区里的会话不用展开分区：选中的会话总算「进行中」，会出现在上面。
         activate(row)
     }
 
     /// ⌘] / ⌘[：按侧栏顺序切到下一个 / 上一个会话（含收起的组，首尾相接）。
     func selectAdjacent(step: Int) {
-        let rows = groups.flatMap(\.rows)
+        let rows = orderedRows
         guard let id = SessionSwitcher.adjacent(rows.map(\.id), current: selectedID, step: step),
               let row = rows.first(where: { $0.id == id }) else { return NSSound.beep() }
         activateRevealing(row)
@@ -156,7 +157,7 @@ extension AppModel {
 
     /// 快速切换面板的条目：侧栏顺序的全部会话。
     var switcherEntries: [(row: SidebarRow, item: SessionSwitcher.Item)] {
-        groups.flatMap { group in
+        orderedGroups.flatMap { group in
             group.rows.map { row in
                 (row, SessionSwitcher.Item(id: row.id, name: row.displayName, project: group.title,
                                            agent: row.session.kind.displayName, model: row.modelName))

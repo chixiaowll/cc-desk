@@ -25,7 +25,14 @@ extension AppModel {
 
     private func reorder(_ payload: String, ontoGroup: String?, ontoRow rowID: String?) -> Bool {
         let groupID = ontoGroup ?? rowID.flatMap { id in groups.first { $0.rows.contains { $0.id == id } }?.id }
-        if payload.hasPrefix("group:"), let groupID {
+        // 单会话目录合并成一行（§35）：拖这一行等于拖整个目录。
+        let draggedRow = payload.hasPrefix("row:") ? String(payload.dropFirst("row:".count)) : nil
+        let soloGroup = draggedRow.flatMap { id in groups.first { $0.rows.count == 1 && $0.rows.first?.id == id }?.id }
+        if let soloGroup, let groupID, soloGroup != groupID {
+            let ids = groups.map(\.id)
+            guard let index = ids.firstIndex(of: groupID) else { return false }
+            sidebarOrder.moveGroup(soloGroup, to: index, in: ids)
+        } else if payload.hasPrefix("group:"), let groupID {
             let id = String(payload.dropFirst("group:".count))
             let ids = groups.map(\.id)
             guard id != groupID, let index = ids.firstIndex(of: groupID) else { return false }

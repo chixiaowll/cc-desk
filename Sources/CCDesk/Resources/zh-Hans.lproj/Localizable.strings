@@ -734,3 +734,7 @@
 "confirm.stopJob.title" = "停止「%@」？";
 "confirm.stopJob.message" = "它现在%@。停止后对话会保留，之后可以从历史恢复。";
 "alert.stopJob.failed" = "没能停止后台任务";
+
+"sidebar.inactive" = "不活跃 · %d";
+"sidebar.inactive.help" = "超过 24 小时没有动静的会话（处理中、等批准、未读和当前选中的不算）";
+"sidebar.newInProject" = "在「%@」新建";
