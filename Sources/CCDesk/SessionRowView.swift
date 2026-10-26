@@ -28,6 +28,8 @@ struct SessionRowView: View {
     var tokens: String? = nil
     /// 单会话目录合并成一行时（设计 §35），第二行开头显示的项目名；nil 不显示。
     var projectName: String? = nil
+    /// 行所在区域的底色（图标角标外圈在没有行背景时用它）；nil = 侧栏底色。
+    var surface: Color? = nil
     @State private var hovering = false
     @Environment(\.uiScale) private var uiScale
 
@@ -50,7 +52,7 @@ struct SessionRowView: View {
         if selected { return theme.sel }
         if isWaiting { return theme.waitRow }
         if hovering { return theme.hover }
-        return theme.side
+        return surface ?? theme.side
     }
 
     var body: some View {
