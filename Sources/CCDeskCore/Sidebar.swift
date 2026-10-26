@@ -350,8 +350,10 @@ public enum SidebarSections {
 /// 侧栏布局（设计 §35.1 / §37）：上面「全部会话」是所有会话按目录分组的稳定列表（超过 24 小时没动的目录收进
 /// 「不活跃」），会话不会因为变活跃而挪走；底部「最近活跃」快捷栏再列一遍在处理 / 等批准 / 未读，或 `recentWindow`
 /// 内有过状态变化的会话（按固定顺序，不因状态变化跳动；选中本身不算活跃），⌘1–9 按它编号。
+/// 不足 `recentMinimum` 个时，用最近有过动静的其余会话补足，免得只剩一两条。
 public enum SidebarLayout {
     public static let recentWindow: TimeInterval = 2 * 3600
+    public static let recentMinimum = 5
 
     /// 会话在上面列表里的位置：「全部会话」或折叠的「不活跃」。
     public enum Section: String, Equatable, Sendable {
@@ -405,9 +407,28 @@ public enum SidebarLayout {
         return changed != .distantPast && now.timeIntervalSince(changed) < recentWindow
     }
 
-    public static func build(_ groups: [SessionGroup], now: Date) -> Result {
-        let recent = groups.flatMap(\.rows).filter { isRecent($0, now: now) }
+    /// minimum：最近活跃不足这么多个时，按状态变化时间从近到远补上其余会话（不补目录缺失 / 已结束 / 没有时间的），
+    /// 合在一起仍按侧栏顺序排。
+    public static func build(_ groups: [SessionGroup], now: Date, minimum: Int = recentMinimum) -> Result {
+        let rows = groups.flatMap(\.rows)
+        var picked = Set(rows.filter { isRecent($0, now: now) }.map(\.id))
+        if picked.count < minimum {
+            let fillers = rows.enumerated()
+                .filter { _, row in
+                    if picked.contains(row.id) || row.session.status == .ended || row.session.statusChangedAt == .distantPast {
+                        return false
+                    }
+                    if case .missing = row.session.host { return false }
+                    return true
+                }
+                .sorted { a, b in
+                    a.element.session.statusChangedAt != b.element.session.statusChangedAt
+                        ? a.element.session.statusChangedAt > b.element.session.statusChangedAt : a.offset < b.offset
+                }
+                .prefix(minimum - picked.count)
+            picked.formUnion(fillers.map(\.element.id))
+        }
         let split = SidebarSections.split(groups, selectedID: nil, now: now)
-        return Result(recent: recent, others: split.active, inactive: split.inactive)
+        return Result(recent: rows.filter { picked.contains($0.id) }, others: split.active, inactive: split.inactive)
     }
 }

@@ -55,7 +55,7 @@ final class SidebarLayoutTests: XCTestCase {
             SessionGroup(id: "/c", title: "c", rows: [row("c1", .idle, ago: 17 * h)]),
             SessionGroup(id: "/d", title: "d", rows: [row("d1", .idle, ago: 3 * 24 * h)]),
         ]
-        let layout = SidebarLayout.build(groups, now: now)
+        let layout = SidebarLayout.build(groups, now: now, minimum: 0)
         XCTAssertEqual(layout.recent.map(\.id), ["a2", "b1"], "按固定顺序，不按时间排")
         XCTAssertEqual(layout.others.map(\.id), ["/a", "/b", "/c"])
         XCTAssertEqual(layout.others.first?.rows.map(\.id), ["a1", "a2"], "全部会话是稳定的完整列表，最近活跃的会话不挪走")
@@ -66,6 +66,28 @@ final class SidebarLayoutTests: XCTestCase {
         XCTAssertEqual(placements["b1"], .init(recent: 2, section: .all, position: 3), "快捷栏编号与 ⌘1–9 一致，列表位置照常")
         XCTAssertEqual(placements["c1"], .init(recent: nil, section: .all, position: 4))
         XCTAssertEqual(placements["d1"], .init(recent: nil, section: .inactive, position: 1))
+    }
+}
+
+extension SidebarLayoutTests {
+    func testFewRecentSessionsAreToppedUpWithTheLatestOthers() {
+        let h: TimeInterval = 3600
+        func row(_ id: String, _ status: AgentStatus, ago: TimeInterval, missing: Bool = false) -> SidebarRow {
+            let host: SessionHost = missing ? .missing(terminalID: UUID()) : .embedded(terminalID: UUID())
+            let s = AgentSession(id: id, kind: .claude, sessionID: id, pid: 1, tty: nil, cwd: "/p", name: id, nameIsDerived: false,
+                                 host: host, status: status, statusChangedAt: now.addingTimeInterval(-ago))
+            return SidebarRow(session: s, displayName: id, groupTitle: "p", subtitle: nil, sourceLabel: nil)
+        }
+        let groups = [
+            SessionGroup(id: "/a", title: "a", rows: [row("old", .idle, ago: 30 * h), row("hot", .working, ago: 5)]),
+            SessionGroup(id: "/b", title: "b", rows: [row("mid", .idle, ago: 5 * h), row("ended", .ended, ago: 3 * h),
+                                                      row("gone", .idle, ago: 4 * h, missing: true)]),
+            SessionGroup(id: "/c", title: "c", rows: [row("newer", .idle, ago: 4 * h)]),
+        ]
+        let layout = SidebarLayout.build(groups, now: now, minimum: 3)
+        XCTAssertEqual(layout.recent.map(\.id), ["hot", "mid", "newer"],
+                       "补上最近有动静的，跳过已结束 / 目录缺失的；仍按侧栏顺序")
+        XCTAssertEqual(SidebarLayout.build(groups, now: now, minimum: 1).recent.map(\.id), ["hot"], "够数就不补")
     }
 }
 
