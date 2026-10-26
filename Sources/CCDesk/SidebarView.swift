@@ -10,6 +10,9 @@ struct SidebarView: View {
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var themes = ThemeStore.shared
 
+    /// 上栏「最近活跃」的高度（拖分割线调整，记在 UserDefaults）。
+    @AppStorage("sidebarRecentHeight") private var recentHeight: Double = 260
+
     init(model: AppModel) {
         self.model = model
         _clock = ObservedObject(wrappedValue: model.clock)
@@ -18,18 +21,26 @@ struct SidebarView: View {
     var body: some View {
         let theme = themes.theme(for: colorScheme)
         let groups = model.groups
-        let sections = SidebarSections.split(groups, selectedID: model.selectedID, now: clock.now)
+        let layout = SidebarLayout.build(groups, now: clock.now)
         VStack(spacing: 0) {
+            if !groups.isEmpty {
+                RecentPane(model: model, rows: layout.recent, now: clock.now, theme: theme, height: recentHeight)
+                SidebarSplitHandle(theme: theme, height: $recentHeight)
+            }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    groupList(sections.active, theme: theme)
-                    if !sections.inactive.isEmpty {
-                        InactiveSectionHeader(count: sections.inactive.reduce(0) { $0 + $1.rows.count },
+                    if !groups.isEmpty {
+                        PaneSectionTitle(text: L("sidebar.others"), count: layout.others.reduce(0) { $0 + $1.rows.count }
+                                             + layout.inactive.reduce(0) { $0 + $1.rows.count }, theme: theme)
+                    }
+                    groupList(layout.others, theme: theme)
+                    if !layout.inactive.isEmpty {
+                        InactiveSectionHeader(count: layout.inactive.reduce(0) { $0 + $1.rows.count },
                                               expanded: model.inactiveExpanded, theme: theme) {
                             withAnimation(.easeInOut(duration: 0.15)) { model.inactiveExpanded.toggle() }
                         }
-                        .padding(.top, sections.active.isEmpty ? 0 : 6)
-                        if model.inactiveExpanded { groupList(sections.inactive, theme: theme) }
+                        .padding(.top, layout.others.isEmpty ? 0 : 6)
+                        if model.inactiveExpanded { groupList(layout.inactive, theme: theme) }
                     }
                 }
                 .padding(.horizontal, 12)
@@ -89,6 +100,84 @@ extension SidebarView {
     }
 }
 
+/// 上栏「最近活跃」（设计 §35.1）：标题 + 独立滚动的会话行（行里带项目名）。没有时显示一行说明。
+struct RecentPane: View {
+    @ObservedObject var model: AppModel
+    let rows: [SidebarRow]
+    let now: Date
+    let theme: Theme
+    let height: Double
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            PaneSectionTitle(text: L("sidebar.recent"), count: rows.count, theme: theme)
+                .padding(.horizontal, 12)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    ForEach(rows) { row in
+                        if let group = model.groups.first(where: { $0.rows.contains { $0.id == row.id } }) {
+                            SingleSessionGroupRow(model: model, group: group, row: row, now: now, theme: theme,
+                                                  reorderable: false)
+                        }
+                    }
+                    if rows.isEmpty {
+                        Text(L("sidebar.recent.empty"))
+                            .uiFont(size: 11.5)
+                            .foregroundStyle(theme.fg3)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.bottom, 6)
+            }
+        }
+        .frame(height: max(height, 80))
+    }
+}
+
+/// 上下两栏之间的分割线：上下拖动调整上栏高度（80pt 到 640pt）。
+struct SidebarSplitHandle: View {
+    let theme: Theme
+    @Binding var height: Double
+    @State private var start: Double?
+
+    var body: some View {
+        ZStack {
+            theme.side
+            theme.line.frame(height: 1)
+            ResizeHandle(vertical: true, onDrag: { dy in
+                let base = start ?? height
+                if start == nil { start = base }
+                height = min(max(base + Double(dy), 80), 640)
+            }, onEnd: { _ in start = nil })
+        }
+        .frame(height: 7)
+    }
+}
+
+/// 栏标题：「最近活跃 · 3」「全部会话 · 18」。
+struct PaneSectionTitle: View {
+    let text: String
+    let count: Int
+    let theme: Theme
+    @Environment(\.uiScale) private var uiScale
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(text).uiFont(size: 11, weight: .semibold).foregroundStyle(theme.fg3)
+            if count > 0 {
+                Text("\(count)").uiFont(size: 10.5, weight: .semibold, monospacedDigit: true).foregroundStyle(theme.fg3)
+                    .padding(.horizontal, 5)
+                    .background(Capsule().fill(theme.chip))
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 10)
+        .frame(height: uiScale.metric(26))
+    }
+}
+
 /// 「不活跃 · N」分区标题：整行点击展开 / 收起。
 struct InactiveSectionHeader: View {
     let count: Int
@@ -130,6 +219,8 @@ struct SingleSessionGroupRow: View {
     let row: SidebarRow
     let now: Date
     let theme: Theme
+    /// 上栏里的行不参与目录排序（拖它只用来放进分屏）。
+    var reorderable = true
     @AppStorage(SidebarModelPreference.defaultsKey) private var showModel = true
     @State private var dropTargeted = false
 
@@ -155,12 +246,12 @@ struct SingleSessionGroupRow: View {
                 Divider()
                 Menu(L("sidebar.newInProject", group.title)) { AgentLaunchMenu(model: model, cwd: group.id) }
                 Button(L("sidebar.history.help")) { model.showHistoryPalette = true }
-                MoveMenu { model.moveGroup(group.id, $0) }
+                if reorderable { MoveMenu { model.moveGroup(group.id, $0) } }
             }
             .draggable("row:\(row.id)")
             .dropDestination(for: String.self) { items, _ in
-                items.first.map { model.dropForReorder($0, ontoGroup: group.id, ontoRow: nil) } ?? false
-            } isTargeted: { dropTargeted = $0 }
+                reorderable ? (items.first.map { model.dropForReorder($0, ontoGroup: group.id, ontoRow: nil) } ?? false) : false
+            } isTargeted: { dropTargeted = reorderable && $0 }
             .overlay(alignment: .top) { DropMarker(visible: dropTargeted, theme: theme) }
             .help(group.id.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
     }

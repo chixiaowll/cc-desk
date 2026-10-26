@@ -175,45 +175,53 @@ struct PanelDivider: View {
 /// 左右拖动的 AppKit 拖动条：自己处理鼠标按下 / 拖动 / 松开，回调相对按下时的水平位移（屏幕坐标，不受视图跟着移动影响），
 /// 并显示左右调整大小的光标（cursor rect 由窗口管理，不需要配对的 push / pop）。
 struct ResizeHandle: NSViewRepresentable {
+    /// true 为上下拖动（位移取屏幕 y，向下为正）。
+    var vertical = false
     let onDrag: (CGFloat) -> Void
     let onEnd: (CGFloat) -> Void
 
     final class HandleView: NSView {
         var onDrag: ((CGFloat) -> Void)?
         var onEnd: ((CGFloat) -> Void)?
+        var vertical = false
         private var startX: CGFloat?
 
+        /// 当前鼠标在拖动方向上的坐标（上下拖动时取反：屏幕 y 向上为正，这里统一成向下为正）。
+        private var position: CGFloat { vertical ? -NSEvent.mouseLocation.y : NSEvent.mouseLocation.x }
+
         override func resetCursorRects() {
-            addCursorRect(bounds, cursor: .resizeLeftRight)
+            addCursorRect(bounds, cursor: vertical ? .resizeUpDown : .resizeLeftRight)
         }
 
         override var mouseDownCanMoveWindow: Bool { false }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
         override func mouseDown(with event: NSEvent) {
-            startX = NSEvent.mouseLocation.x
+            startX = position
         }
 
         override func mouseDragged(with event: NSEvent) {
             guard let startX else { return }
-            onDrag?(NSEvent.mouseLocation.x - startX)
+            onDrag?(position - startX)
         }
 
         override func mouseUp(with event: NSEvent) {
             guard let startX else { return }
             self.startX = nil
-            onEnd?(NSEvent.mouseLocation.x - startX)
+            onEnd?(position - startX)
         }
     }
 
     func makeNSView(context: Context) -> HandleView {
         let view = HandleView()
+        view.vertical = vertical
         view.onDrag = onDrag
         view.onEnd = onEnd
         return view
     }
 
     func updateNSView(_ view: HandleView, context: Context) {
+        view.vertical = vertical
         view.onDrag = onDrag
         view.onEnd = onEnd
         view.window?.invalidateCursorRects(for: view)

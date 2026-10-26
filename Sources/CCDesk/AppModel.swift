@@ -281,18 +281,11 @@ final class AppModel: ObservableObject {
         Array(orderedRows.prefix(9))
     }
 
-    /// 侧栏分区（设计 §35）：进行中 / 不活跃。
-    var sidebarSections: (active: [SessionGroup], inactive: [SessionGroup]) {
-        SidebarSections.split(groups, selectedID: selectedID, now: clock.now)
-    }
+    /// 侧栏上下两栏（设计 §35.1）：最近活跃 / 其余（含收起的不活跃）。
+    var sidebarLayout: SidebarLayout.Result { SidebarLayout.build(groups, now: clock.now) }
 
-    /// 侧栏从上到下的顺序（进行中在前、不活跃在后），⌘1–9、⌘[ / ⌘]、快速切换都按它。
-    var orderedGroups: [SessionGroup] {
-        let sections = sidebarSections
-        return sections.active + sections.inactive
-    }
-
-    var orderedRows: [SidebarRow] { orderedGroups.flatMap(\.rows) }
+    /// 侧栏从上到下的顺序，⌘1–9、⌘[ / ⌘]、快速切换都按它。
+    var orderedRows: [SidebarRow] { sidebarLayout.orderedRows }
 
     /// 侧栏里这一行的 ⌘ 编号（1–9），没有编号时 nil。
     func shortcutNumber(of rowID: String) -> Int? {

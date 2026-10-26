@@ -157,11 +157,9 @@ extension AppModel {
 
     /// 快速切换面板的条目：侧栏顺序的全部会话。
     var switcherEntries: [(row: SidebarRow, item: SessionSwitcher.Item)] {
-        orderedGroups.flatMap { group in
-            group.rows.map { row in
-                (row, SessionSwitcher.Item(id: row.id, name: row.displayName, project: group.title,
-                                           agent: row.session.kind.displayName, model: row.modelName))
-            }
+        orderedRows.map { row in
+            (row, SessionSwitcher.Item(id: row.id, name: row.displayName, project: row.groupTitle,
+                                       agent: row.session.kind.displayName, model: row.modelName))
         }
     }
 

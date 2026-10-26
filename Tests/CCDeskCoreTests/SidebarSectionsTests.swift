@@ -37,3 +37,29 @@ final class SidebarSectionsTests: XCTestCase {
         XCTAssertEqual(split.inactive.map(\.id), ["/old1", "/old2"])
     }
 }
+
+final class SidebarLayoutTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_000_000)
+
+    private func row(_ id: String, _ status: AgentStatus, ago: TimeInterval) -> SidebarRow {
+        let s = AgentSession(id: id, kind: .claude, sessionID: id, pid: 1, tty: nil, cwd: "/p", name: id, nameIsDerived: false,
+                             host: .embedded(terminalID: UUID()), status: status, statusChangedAt: now.addingTimeInterval(-ago))
+        return SidebarRow(session: s, displayName: id, groupTitle: "p", subtitle: nil, sourceLabel: nil)
+    }
+
+    func testRecentPaneOthersAndInactive() {
+        let h: TimeInterval = 3600
+        let groups = [
+            SessionGroup(id: "/a", title: "a", rows: [row("a1", .idle, ago: 17 * h), row("a2", .working, ago: 5)]),
+            SessionGroup(id: "/b", title: "b", rows: [row("b1", .idle, ago: 10 * 60)]),
+            SessionGroup(id: "/c", title: "c", rows: [row("c1", .idle, ago: 17 * h)]),
+            SessionGroup(id: "/d", title: "d", rows: [row("d1", .idle, ago: 3 * 24 * h)]),
+        ]
+        let layout = SidebarLayout.build(groups, now: now)
+        XCTAssertEqual(layout.recent.map(\.id), ["a2", "b1"], "按固定顺序，不按时间排")
+        XCTAssertEqual(layout.others.map(\.id), ["/a", "/c"])
+        XCTAssertEqual(layout.others.first?.rows.map(\.id), ["a1"], "已在上栏的会话不在下栏重复")
+        XCTAssertEqual(layout.inactive.map(\.id), ["/d"])
+        XCTAssertEqual(layout.orderedRows.map(\.id), ["a2", "b1", "a1", "c1", "d1"])
+    }
+}
