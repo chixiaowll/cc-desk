@@ -741,7 +741,7 @@
 
 "sidebar.recent" = "Recently Active";
 "sidebar.recent.empty" = "No sessions active in the last 2 hours";
-"sidebar.others" = "Other Sessions";
+"sidebar.others" = "All Sessions";
 "sidebar.split.help" = "Drag to resize the panes; double-click to split them evenly";
 "group.terminals.help" = "Plain terminals (no agent running); each row shows its folder";
 
@@ -749,3 +749,4 @@
 "tabs.more.help" = "%d more sessions";
 "tabs.new.help" = "New terminal or session";
 "tabs.new.chooseDir" = "Choose Another Folder…";
+"sidebar.recent.shortcuts" = "⌘1–9";

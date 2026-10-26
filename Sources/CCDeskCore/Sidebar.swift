@@ -347,41 +347,52 @@ public enum SidebarSections {
     }
 }
 
-/// 侧栏上下两栏（设计 §35.1）：上栏「最近活跃」= 在处理 / 等批准 / 未读，或 `recentWindow` 内有过状态变化的会话
-/// （按固定顺序，不因状态变化跳动；选中本身不算活跃，免得点了下面的会话它就跳走）；下栏是其余会话按目录分组，
-/// 其中超过 24 小时没动的再收进「不活跃」。
+/// 侧栏布局（设计 §35.1 / §37）：上面「全部会话」是所有会话按目录分组的稳定列表（超过 24 小时没动的目录收进
+/// 「不活跃」），会话不会因为变活跃而挪走；底部「最近活跃」快捷栏再列一遍在处理 / 等批准 / 未读，或 `recentWindow`
+/// 内有过状态变化的会话（按固定顺序，不因状态变化跳动；选中本身不算活跃），⌘1–9 按它编号。
 public enum SidebarLayout {
     public static let recentWindow: TimeInterval = 2 * 3600
 
-    /// 会话所在的栏：下栏「最近活跃」、上栏「其他会话」、上栏折叠的「不活跃」。
+    /// 会话在上面列表里的位置：「全部会话」或折叠的「不活跃」。
     public enum Section: String, Equatable, Sendable {
-        case recent, all, inactive
+        case all, inactive
     }
 
-    /// 会话在侧栏里的位置：哪一栏、栏内从上到下第几个（1 起；最近活跃的编号与 ⌘1–9 一致）。
+    /// 会话在侧栏里的位置：在最近活跃快捷栏里的编号（与 ⌘1–9 一致；不在其中为 nil），以及在上面列表里的位置（1 起）。
     public struct Placement: Equatable, Sendable {
+        public let recent: Int?
         public let section: Section
         public let position: Int
 
-        public init(section: Section, position: Int) {
+        public init(recent: Int?, section: Section, position: Int) {
+            self.recent = recent
             self.section = section
             self.position = position
         }
     }
 
     public struct Result: Equatable, Sendable {
+        /// 底部快捷栏：最近活跃的会话（也都在 others 里）。
         public let recent: [SidebarRow]
+        /// 上面「全部会话」：24 小时内有动静的目录（含最近活跃的会话）。
         public let others: [SessionGroup]
+        /// 收起的「不活跃」目录。
         public let inactive: [SessionGroup]
 
-        /// 快速切换的顺序：最近活跃、其他会话、不活跃。
-        public var orderedRows: [SidebarRow] { recent + others.flatMap(\.rows) + inactive.flatMap(\.rows) }
+        /// 快速切换的顺序：最近活跃，然后是列表里其余的会话（不重复）。
+        public var orderedRows: [SidebarRow] {
+            let hot = Set(recent.map(\.id))
+            return recent + (others.flatMap(\.rows) + inactive.flatMap(\.rows)).filter { !hot.contains($0.id) }
+        }
 
-        /// 每个会话的栏与栏内编号（行 id → 位置）。
+        /// 每个会话的位置（行 id → 位置）。
         public var placements: [String: Placement] {
+            let numbers = Dictionary(recent.enumerated().map { ($1.id, $0 + 1) }, uniquingKeysWith: { first, _ in first })
             var out: [String: Placement] = [:]
-            for (section, rows) in [(Section.recent, recent), (.all, others.flatMap(\.rows)), (.inactive, inactive.flatMap(\.rows))] {
-                for (index, row) in rows.enumerated() { out[row.id] = Placement(section: section, position: index + 1) }
+            for (section, rows) in [(Section.all, others.flatMap(\.rows)), (.inactive, inactive.flatMap(\.rows))] {
+                for (index, row) in rows.enumerated() {
+                    out[row.id] = Placement(recent: numbers[row.id], section: section, position: index + 1)
+                }
             }
             return out
         }
@@ -395,16 +406,8 @@ public enum SidebarLayout {
     }
 
     public static func build(_ groups: [SessionGroup], now: Date) -> Result {
-        var recent: [SidebarRow] = []
-        var rest: [SessionGroup] = []
-        for group in groups {
-            let (hot, cold) = group.rows.reduce(into: ([SidebarRow](), [SidebarRow]())) { acc, row in
-                if isRecent(row, now: now) { acc.0.append(row) } else { acc.1.append(row) }
-            }
-            recent += hot
-            if !cold.isEmpty { rest.append(SessionGroup(id: group.id, title: group.title, rows: cold, branch: group.branch)) }
-        }
-        let split = SidebarSections.split(rest, selectedID: nil, now: now)
+        let recent = groups.flatMap(\.rows).filter { isRecent($0, now: now) }
+        let split = SidebarSections.split(groups, selectedID: nil, now: now)
         return Result(recent: recent, others: split.active, inactive: split.inactive)
     }
 }

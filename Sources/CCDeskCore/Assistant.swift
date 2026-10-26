@@ -18,15 +18,16 @@ public struct AssistantSessionInfo: Equatable, Sendable {
     public let delegatedTask: String?
     /// 会话当前使用的模型；还没有模型信息时为 nil。
     public let model: AgentModelInfo?
-    /// 所在的侧栏栏（最近活跃 / 其他会话 / 不活跃）；nil = 未知，不写进上下文。
-    public let section: SidebarLayout.Section?
-    /// 在所在栏里从上到下的位置（1 起；最近活跃栏的编号与 ⌘1–9 一致）；用来理解「第一个 / 其他会话里第 3 个」。
-    /// 0 = 未知，不写进上下文。
+    /// 在底部「最近活跃」快捷栏里的编号（1 起，与 ⌘1–9 一致）；用来理解「第一个 / 1 号」。0 = 不在其中，不写进上下文。
     public let position: Int
+    /// 在上面列表里所在的部分（全部会话 / 折叠的不活跃）；nil = 未知，不写进上下文。
+    public let list: SidebarLayout.Section?
+    /// 在该部分里从上到下的位置（1 起）；用来理解「全部会话里第 3 个」。0 = 未知。
+    public let listPosition: Int
 
     public init(rowID: String, shortID: String = "", title: String, dir: String, agent: AgentKind, status: AgentStatus,
                 isSelected: Bool, isEmbedded: Bool = true, delegatedTask: String? = nil, model: AgentModelInfo? = nil,
-                section: SidebarLayout.Section? = nil, position: Int = 0) {
+                position: Int = 0, list: SidebarLayout.Section? = nil, listPosition: Int = 0) {
         self.rowID = rowID
         self.shortID = shortID
         self.title = title
@@ -37,14 +38,15 @@ public struct AssistantSessionInfo: Equatable, Sendable {
         self.isEmbedded = isEmbedded
         self.delegatedTask = delegatedTask
         self.model = model
-        self.section = section
         self.position = position
+        self.list = list
+        self.listPosition = listPosition
     }
 
     func with(shortID: String) -> AssistantSessionInfo {
         AssistantSessionInfo(rowID: rowID, shortID: shortID, title: title, dir: dir, agent: agent, status: status,
                              isSelected: isSelected, isEmbedded: isEmbedded, delegatedTask: delegatedTask, model: model,
-                             section: section, position: position)
+                             position: position, list: list, listPosition: listPosition)
     }
 
     /// 给模型看的一项（list_sessions / 上下文共用）。
@@ -53,8 +55,11 @@ public struct AssistantSessionInfo: Equatable, Sendable {
             "id": .string(shortID), "title": .string(AssistantContext.clip(title, AssistantContext.titleLimit)),
             "dir": .string(dir), "agent": .string(agent.rawValue), "status": .string(AssistantContext.statusCode(status)),
         ]
-        if let section { item["section"] = .string(section.rawValue) }
         if position > 0 { item["position"] = .number(Double(position)) }
+        if let list, listPosition > 0 {
+            item["list"] = .string(list.rawValue)
+            item["listPosition"] = .number(Double(listPosition))
+        }
         if isSelected { item["selected"] = true }
         if !isEmbedded { item["embedded"] = false }
         if let delegatedTask { item["delegatedTask"] = .string(AssistantContext.clip(delegatedTask, AssistantContext.titleLimit)) }
@@ -236,12 +241,12 @@ public enum AssistantPrompt {
     verbatim: fix obvious transcription errors and drop filler words, but never rephrase, expand, translate or \
     answer it yourself. Relayed speech ("问他一下X", "跟它说X", "告诉它X", "让它X") is content X for that session. \
     Use submit=true only when the user also says to send it ("…然后发出去", "直接发").
-    - The sidebar has two panes. Each session's `section` says where it is: "recent" = 最近活跃 (the lower pane), \
-    "all" = 其他会话 (the upper pane; users may also call it 全部会话), "inactive" = 不活跃 (folded at the end of the \
-    upper pane); `position` counts from the \
-    top within that section, starting at 1. Ordinal references ("第一个", "第3个窗口", "最后一个", "倒数第二个", "1 号", \
-    "switch to session 2") mean section "recent" (the same numbers as ⌘1–9) unless the user names another pane \
-    ("其他会话里第二个" / "全部会话里第二个" → "all", "不活跃的第一个" → "inactive"): find that session and call switch_to with its id.
+    - The sidebar has an upper list 全部会话 with every session grouped by folder (`list` "all"; "inactive" = 不活跃, \
+    folded at its end; `listPosition` counts from the top of that part, starting at 1) and a bottom dock 最近活跃 that \
+    repeats the recently active sessions, numbered by `position` (top = 1, the same numbers as ⌘1–9). Ordinal \
+    references ("第一个", "第3个窗口", "最后一个", "倒数第二个", "1 号", "switch to session 2") mean `position` unless \
+    the user names the list ("全部会话里第二个" / "其他会话里第二个" → list "all" listPosition 2, "不活跃的第一个" → \
+    list "inactive" listPosition 1): find that session and call switch_to with its id.
     - new_session only when explicitly asked ("新开", "新建", "开一个"; default agent claude). Its prompt is the \
     user's words for the new agent, verbatim like type_text (e.g. "让它看下 README" → prompt "看下 README").
     - "发了吧" / "提交" / "send it" → press_key enter in the session you last typed into (else the selected one). \
