@@ -750,5 +750,5 @@
 "tabs.new.help" = "New terminal or session";
 "tabs.new.chooseDir" = "Choose Another Folder…";
 "sidebar.recent.shortcuts" = "⌘1–9";
-"sidebar.all.collapse" = "Collapse all sessions so Recently Active fills the sidebar";
+"sidebar.all.collapse" = "Collapse the all sessions list";
 "sidebar.all.expand" = "Expand all sessions";
