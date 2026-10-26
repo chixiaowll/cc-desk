@@ -211,6 +211,7 @@ public enum SidebarBuilder {
         case .vscode: return L("where.vscode")
         case .other: return L("where.other")
         case .missing: return L("where.missing", s.cwd)
+        case .background: return L("where.background")
         }
     }
 
@@ -240,6 +241,7 @@ public enum SidebarBuilder {
         case .vscode: return "VS Code"
         case .other: return L("source.external")
         case .missing: return L("source.missing")
+        case .background: return L("source.background")
         }
     }
 }

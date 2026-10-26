@@ -175,7 +175,7 @@ struct SessionTile: View {
     private var isExternal: Bool {
         switch host {
         case .terminalApp, .vscode, .other: return true
-        case .embedded, .missing: return false
+        case .embedded, .missing, .background: return false
         }
     }
 
@@ -216,6 +216,9 @@ struct SessionTile: View {
             symbolTile("questionmark.folder", bg: theme.tileMissBg, fg: theme.tileMissFg)
         case .embedded:
             symbolTile("apple.terminal", bg: theme.tileEmbBg, fg: theme.tileEmbFg)
+        case .background:
+            // 后台任务：叠放的方块，表示「在后台跑、没接到终端里」。
+            symbolTile("square.stack", bg: theme.tileEmbBg, fg: theme.tileEmbFg)
         case .terminalApp, .vscode, .other:
             if let appIcon {
                 AppIconImage(image: appIcon, theme: theme)
@@ -275,6 +278,13 @@ struct RowMenu: View {
         case .missing:
             Button(L("row.menu.openElsewhere")) { model.relocateMissing(row) }
             Button(L("row.menu.remove")) { model.removeMissing(row) }
+        case .background(let jobID):
+            Button(L("row.menu.attachJob")) { model.attachBackgroundJob(jobID, cwd: row.session.cwd) }
+            Divider()
+            Button(L("row.menu.revealInFinder")) { model.revealInFinder(row) }
+            Button(L("row.menu.copyResumeCommand")) { model.copyResumeCommand(row) }
+            Divider()
+            Button(L("row.menu.stopJob")) { model.stopBackgroundJob(row) }
         default:
             if row.session.host.isEmbedded, row.session.status == .ended {
                 Button(L("row.menu.resume")) { model.resumeEnded(row) }

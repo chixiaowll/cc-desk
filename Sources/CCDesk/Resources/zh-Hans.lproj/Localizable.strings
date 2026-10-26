@@ -728,3 +728,9 @@
 "settings.archive.note" = "Claude 默认会删除 30 天前的对话，Codex、pi 也会清理。开启后 CC Desk 每 10 分钟把记录备份到 ~/.cc-desk/archive（用 APFS 克隆，原文件还在时几乎不占额外空间）。被 agent 删掉的对话仍会出现在历史里（标「已归档」），可以直接恢复。";
 "settings.archive.runNow" = "立即备份";
 "settings.archive.result" = "检查了 %1$d 个记录，更新了 %2$d 个";
+
+"row.menu.attachJob" = "在终端里接回";
+"row.menu.stopJob" = "停止后台任务";
+"confirm.stopJob.title" = "停止「%@」？";
+"confirm.stopJob.message" = "它现在%@。停止后对话会保留，之后可以从历史恢复。";
+"alert.stopJob.failed" = "没能停止后台任务";

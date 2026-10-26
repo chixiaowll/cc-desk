@@ -164,7 +164,8 @@ extension AppModel {
                                          embedded: pool.infos(processes: processes, ended: endedSessionIDs),
                                          missing: missing, agents: agents)
         }
-        sessions = built
+        // 没接到任何终端里的 Claude 后台任务各成一行（点它接回）。
+        sessions = built + BackgroundJobSessions.sessions(jobs: claudeLiveJobs, existing: built)
         let previousLive = liveSessionIDs
         liveSessionIDs = Set(sessions.compactMap(\.sessionID))
         // 新出现的会话：记下 FSEvents 位置，第一次选中时从这里回放项目里生成的文件（只在集合变化时）。

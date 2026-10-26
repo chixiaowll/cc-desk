@@ -215,7 +215,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         case .terminalApp, .vscode, .other:
             // 外部会话与点侧栏一样直接跳到它所在的 App。
             model.activate(row)
-        case .embedded, .missing:
+        case .embedded, .missing, .background:
             if model.collapsed.contains(group.id) { model.collapsed.remove(group.id) }
             actions.showMainWindow()
             model.activate(row)

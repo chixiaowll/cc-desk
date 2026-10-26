@@ -155,3 +155,6 @@
 "mcp.source.claudePlugin" = "Claude Code · 插件";
 "mcp.source.claudeConnector" = "Claude · claude.ai 连接器";
 "mcp.source.openCodeProject" = "OpenCode · 项目（%@）";
+
+"where.background" = "Claude 后台任务（点击在终端里接回）";
+"source.background" = "后台";

@@ -249,3 +249,20 @@ public enum ClaudeAttachClients {
         }
     }
 }
+
+/// 侧栏里的后台任务（设计 §34）：还活着、但没有接在任何终端里（既不是停放它的前台进程，也没有 attach 客户端）的
+/// Claude 后台任务，各成一行，宿主为 `.background`。CC Desk 自己的助手目录里的不列。
+public enum BackgroundJobSessions {
+    public static func sessions(jobs: [String: ClaudeBackgroundJobs.Job], existing: [AgentSession],
+                                internalDirectory: String = SessionBuilder.internalDirectory) -> [AgentSession] {
+        let shown = Set(existing.compactMap(\.sessionID))
+        return jobs.keys.sorted().compactMap { sid in
+            guard !shown.contains(sid), let job = jobs[sid], let entry = job.entry,
+                  !SessionBuilder.isInternal(cwd: entry.cwd, internalDirectory: internalDirectory) else { return nil }
+            return AgentSession(id: "claude-job:\(job.jobID)", kind: .claude, sessionID: sid, pid: job.pid, tty: nil,
+                                cwd: entry.cwd, name: entry.name ?? "", nameIsDerived: entry.nameIsDerived,
+                                host: .background(jobID: job.jobID), status: entry.status,
+                                statusChangedAt: entry.statusUpdatedAt, backgroundWork: entry.backgroundWork)
+        }
+    }
+}

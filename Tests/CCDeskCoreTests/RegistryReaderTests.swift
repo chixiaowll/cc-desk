@@ -162,3 +162,23 @@ final class ClaudeAttachClientsTests: XCTestCase {
         XCTAssertEqual(entries.first?.cwd, "/p/app")
     }
 }
+
+final class BackgroundJobSessionsTests: XCTestCase {
+    func testUnattachedJobsBecomeBackgroundRows() {
+        let bg: [String: Any] = ["pid": 5, "sessionId": "jobsess", "cwd": "/p/app", "kind": "bg", "jobId": "j1",
+                                 "status": "busy", "name": "整理文档", "statusUpdatedAt": 2000]
+        let attached: [String: Any] = ["pid": 6, "sessionId": "shown", "cwd": "/p/app", "kind": "bg", "jobId": "j2", "status": "idle"]
+        let assistant: [String: Any] = ["pid": 7, "sessionId": "mine", "cwd": "/internal/assistant", "kind": "bg", "jobId": "j3",
+                                        "status": "idle"]
+        let jobs = RegistryReader.jobs([bg, attached, assistant]).bySession
+        let existing = [AgentSession(id: "term:x", kind: .claude, sessionID: "shown", pid: 9, tty: "ttys1", cwd: "/p/app",
+                                     name: "", nameIsDerived: true, host: .embedded(terminalID: UUID()), status: .idle,
+                                     statusChangedAt: Date())]
+        let rows = BackgroundJobSessions.sessions(jobs: jobs, existing: existing, internalDirectory: "/internal/assistant")
+        XCTAssertEqual(rows.map(\.id), ["claude-job:j1"], "已接在终端里的、助手自己的不单独成行")
+        XCTAssertEqual(rows.first?.host, .background(jobID: "j1"))
+        XCTAssertEqual(rows.first?.status, .working)
+        XCTAssertEqual(rows.first?.name, "整理文档")
+        XCTAssertEqual(rows.first?.sessionID, "jobsess")
+    }
+}

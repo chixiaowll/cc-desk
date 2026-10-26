@@ -20,7 +20,7 @@ enum HostApps {
         case .terminalApp, .vscode, .other:
             if let pid = session.pid, let path = bundlePath(ofPID: pid, processes: processes) { return path }
             return nil
-        case .embedded, .missing:
+        case .embedded, .missing, .background:
             return nil
         }
     }

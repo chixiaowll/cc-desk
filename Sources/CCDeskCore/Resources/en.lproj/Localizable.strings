@@ -155,3 +155,6 @@
 "mcp.source.claudePlugin" = "Claude Code · Plugins";
 "mcp.source.claudeConnector" = "Claude · claude.ai connectors";
 "mcp.source.openCodeProject" = "OpenCode · Project (%@)";
+
+"where.background" = "Claude background job (click to attach in a terminal)";
+"source.background" = "Background";
