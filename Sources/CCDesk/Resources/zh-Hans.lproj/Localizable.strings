@@ -746,9 +746,7 @@
 "group.terminals.help" = "普通终端（没有运行 agent）；每行显示它所在的目录";
 
 /* 详情区会话标签（设计 §36） */
-"tabs.more.help" = "还有 %d 个会话";
-"tabs.new.help" = "新建终端或会话";
-"tabs.new.chooseDir" = "选择其他目录…";
+"tabs.new.help" = "在当前目录新建终端";
 "sidebar.recent.shortcuts" = "⌘1–9 切换";
 "sidebar.all.collapse" = "收起全部会话列表";
 "sidebar.all.expand" = "展开全部会话";

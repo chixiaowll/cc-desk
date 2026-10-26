@@ -746,9 +746,7 @@
 "group.terminals.help" = "Plain terminals (no agent running); each row shows its folder";
 
 /* Session tabs in the detail title bar (design §36) */
-"tabs.more.help" = "%d more sessions";
-"tabs.new.help" = "New terminal or session";
-"tabs.new.chooseDir" = "Choose Another Folder…";
+"tabs.new.help" = "New terminal in the current folder";
 "sidebar.recent.shortcuts" = "⌘1–9";
 "sidebar.all.collapse" = "Collapse the all sessions list";
 "sidebar.all.expand" = "Expand all sessions";
