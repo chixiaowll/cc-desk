@@ -353,7 +353,7 @@ public enum SidebarSections {
 public enum SidebarLayout {
     public static let recentWindow: TimeInterval = 2 * 3600
 
-    /// 会话所在的栏：下栏「最近活跃」、上栏「全部会话」、上栏折叠的「不活跃」。
+    /// 会话所在的栏：下栏「最近活跃」、上栏「其他会话」、上栏折叠的「不活跃」。
     public enum Section: String, Equatable, Sendable {
         case recent, all, inactive
     }
@@ -374,7 +374,7 @@ public enum SidebarLayout {
         public let others: [SessionGroup]
         public let inactive: [SessionGroup]
 
-        /// 快速切换的顺序：最近活跃、全部会话、不活跃。
+        /// 快速切换的顺序：最近活跃、其他会话、不活跃。
         public var orderedRows: [SidebarRow] { recent + others.flatMap(\.rows) + inactive.flatMap(\.rows) }
 
         /// 每个会话的栏与栏内编号（行 id → 位置）。
