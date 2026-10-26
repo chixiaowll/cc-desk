@@ -120,7 +120,7 @@ struct OthersPane: View, Equatable {
                 if !isEmpty {
                     PaneSectionTitle(text: L("sidebar.others"), count: layout.others.reduce(0) { $0 + $1.rows.count }
                                          + layout.inactive.reduce(0) { $0 + $1.rows.count },
-                                     icon: "square.stack", tint: theme.fg3, theme: theme)
+                                     icon: "folder", tint: theme.fg3, theme: theme)
                 }
                 groupList(layout.others)
                 if !layout.inactive.isEmpty {
@@ -164,8 +164,8 @@ struct OthersPane: View, Equatable {
 }
 
 /// 下栏「最近活跃」（设计 §35.1）：标题 + 独立滚动的会话行（行里带项目名）。没有时显示一行说明。
-/// ⌘1–9 只编这一栏里的会话，⌘[ / ⌘] 也只在这一栏里循环。整栏是一张淡蓝底、蓝色描边的圆角卡片（与分割线同色系），
-/// 一眼和上栏分开。
+/// ⌘1–9 只编这一栏里的会话，⌘[ / ⌘] 也只在这一栏里循环。整栏铺一层淡蓝底（与分割线、闪电图标同色系），
+/// 行的对齐与上栏一致，只靠底色和分割线区分。
 struct RecentPane: View, Equatable {
     @ObservedObject var model: AppModel
     let rows: [SidebarRow]
@@ -180,7 +180,7 @@ struct RecentPane: View, Equatable {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             PaneSectionTitle(text: L("sidebar.recent"), count: rows.count, icon: "bolt.fill", tint: theme.dot, theme: theme)
-                .padding(.horizontal, 4)
+                .padding(.horizontal, 12)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(rows) { row in
@@ -197,28 +197,19 @@ struct RecentPane: View, Equatable {
                             .padding(.vertical, 6)
                     }
                 }
-                .padding(.horizontal, 4)
+                .padding(.horizontal, 12)
                 .padding(.bottom, 6)
             }
         }
-        .background {
-            // 详情区底色上叠一层淡蓝，和分割线、栏标题的闪电图标同色系。
-            ZStack {
-                RoundedRectangle(cornerRadius: 10).fill(theme.main)
-                RoundedRectangle(cornerRadius: 10).fill(theme.dot.opacity(0.08))
-            }
-        }
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(theme.dot.opacity(0.5), lineWidth: 1))
-        .clipShape(RoundedRectangle(cornerRadius: 10))
-        .padding(.horizontal, 8)
-        .padding(.top, 6)
-        .padding(.bottom, 8)
+        .background(theme.dot.opacity(SidebarSplitHandle.tintOpacity))
     }
 }
 
-/// 上下两栏之间的分割线（14pt 高的横条，带拖动把手）：上下拖动调整下栏占比（20%–80%，默认 50%；往上拖下栏变大）；双击回到各一半。
+/// 上下两栏之间的分割线（细蓝线 + 拖动把手）：上下拖动调整下栏占比（20%–80%，默认 50%；往上拖下栏变大）；双击回到各一半。
 struct SidebarSplitHandle: View {
-    static let height: CGFloat = 14
+    static let height: CGFloat = 12
+    /// 下栏「最近活跃」的淡蓝底（分割线下半截同色，接得上）。
+    static let tintOpacity = 0.06
 
     let theme: Theme
     /// 相对按下时的位移（向下为正）。
@@ -227,16 +218,14 @@ struct SidebarSplitHandle: View {
     let onDoubleClick: () -> Void
 
     var body: some View {
-        // 醒目的蓝色横条（与下栏「最近活跃」同色系）：浅蓝底 + 上下两道蓝线 + 中间的蓝色拖动把手。
+        // 一道细蓝线 + 中间的蓝色小把手；线以下与「最近活跃」同样的淡蓝底，两栏的分界一眼可见又不突兀。
         ZStack {
-            theme.side
-            theme.dot.opacity(0.22)
             VStack(spacing: 0) {
-                theme.dot.opacity(0.8).frame(height: 1)
-                Spacer(minLength: 0)
-                theme.dot.opacity(0.8).frame(height: 1)
+                theme.side
+                theme.dot.opacity(Self.tintOpacity)
             }
-            Capsule().fill(theme.dot).frame(width: 44, height: 5)
+            theme.dot.opacity(0.55).frame(height: 1)
+            Capsule().fill(theme.dot).frame(width: 32, height: 4)
             ResizeHandle(vertical: true, onDrag: onDrag, onEnd: { _ in onEnd() }, onDoubleClick: onDoubleClick)
         }
         .frame(height: Self.height)
