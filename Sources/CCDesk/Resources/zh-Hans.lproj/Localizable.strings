@@ -750,3 +750,5 @@
 "tabs.new.help" = "新建终端或会话";
 "tabs.new.chooseDir" = "选择其他目录…";
 "sidebar.recent.shortcuts" = "⌘1–9 切换";
+"sidebar.all.collapse" = "收起全部会话，让最近活跃占满侧栏";
+"sidebar.all.expand" = "展开全部会话";
