@@ -232,8 +232,12 @@ struct SingleSessionGroupRow: View {
     @AppStorage(SidebarModelPreference.defaultsKey) private var showModel = true
     @State private var dropTargeted = false
 
+    private var isTerminals: Bool { group.id == SidebarBuilder.terminalsGroupID }
+
+    /// 第二行开头的名字：项目名（worktree 带分支）；终端组里的终端显示它所在的目录名。
     private var projectName: String {
-        group.branch.map { "\(group.title) (\($0))" } ?? group.title
+        if isTerminals { return row.groupTitle }
+        return group.branch.map { "\(group.title) (\($0))" } ?? group.title
     }
 
     var body: some View {
@@ -252,8 +256,12 @@ struct SingleSessionGroupRow: View {
             .contextMenu {
                 RowMenu(model: model, row: row)
                 Divider()
-                Menu(L("sidebar.newInProject", group.title)) { AgentLaunchMenu(model: model, cwd: group.id) }
-                Button(L("sidebar.history.help")) { model.showHistoryPalette = true }
+                if isTerminals {
+                    Button(L("newTerminal.title")) { model.newSession(cwd: row.session.cwd, kind: .other) }
+                } else {
+                    Menu(L("sidebar.newInProject", group.title)) { AgentLaunchMenu(model: model, cwd: group.id) }
+                    Button(L("sidebar.history.help")) { model.showHistoryPalette = true }
+                }
                 if reorderable { MoveMenu { model.moveGroup(group.id, $0) } }
             }
             .draggable("row:\(row.id)")
@@ -261,7 +269,7 @@ struct SingleSessionGroupRow: View {
                 reorderable ? (items.first.map { model.dropForReorder($0, ontoGroup: group.id, ontoRow: nil) } ?? false) : false
             } isTargeted: { dropTargeted = reorderable && $0 }
             .overlay(alignment: .top) { DropMarker(visible: dropTargeted, theme: theme) }
-            .help(group.id.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+            .help((isTerminals ? row.session.cwd : group.id).replacingOccurrences(of: NSHomeDirectory(), with: "~"))
     }
 }
 
@@ -292,7 +300,8 @@ struct GroupSectionView: View {
                                        showModel: showModel,
                                        detached: row.session.host.terminalID.map(model.isDetached) ?? false,
                                        shortcut: model.commandHeld ? model.shortcutNumber(of: row.id) : nil,
-                                       tokens: model.tokenTooltip(for: row))
+                                       tokens: model.tokenTooltip(for: row),
+                                       projectName: group.id == SidebarBuilder.terminalsGroupID ? row.groupTitle : nil)
                             .onTapGesture { model.activate(row) }
                             .contextMenu {
                                 RowMenu(model: model, row: row)
@@ -376,7 +385,7 @@ struct GroupHeaderView: View {
                 }
             }
         }
-        .help(group.id.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
+        .help(group.id == SidebarBuilder.terminalsGroupID ? L("group.terminals.help") : group.id.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
         .contextMenu {
             MoveMenu { model.moveGroup(group.id, $0) }
         }
@@ -408,7 +417,11 @@ struct GroupHeaderView: View {
                     .uiScaleRoot()
                 }
             }
-            if !allMissing {
+            if group.id == SidebarBuilder.terminalsGroupID {
+                SidebarIconButton(systemName: "plus", help: L("toolbar.newTerminal.help"), theme: theme) {
+                    model.newTerminalHere()
+                }
+            } else if !allMissing {
                 SidebarIconButton(systemName: "plus",
                                   help: L("sidebar.newInGroup.help", group.title, model.lastAgent.displayName),
                                   theme: theme) {

@@ -158,3 +158,4 @@
 
 "where.background" = "Claude 后台任务（点击在终端里接回）";
 "source.background" = "后台";
+"group.terminals" = "终端";

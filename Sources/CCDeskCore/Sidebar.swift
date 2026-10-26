@@ -111,19 +111,30 @@ public struct SessionGroup: Identifiable, Equatable, Sendable {
 }
 
 public enum SidebarBuilder {
+    /// 普通终端（内嵌、没在跑 agent）统一放在这一组里，不混进各项目（设计 §35.2）；行里显示各自所在的目录。
+    public static let terminalsGroupID = "ccdesk:terminals"
+
+    public static func isPlainTerminal(_ s: AgentSession) -> Bool {
+        guard s.kind == .other else { return false }
+        if case .missing = s.host { return false }
+        return true
+    }
+
     public static func build(sessions: [AgentSession], project: (String) -> ProjectRef,
                              titles: (AgentSession) -> TranscriptMeta? = { _ in nil },
                              unread: (AgentSession) -> Bool = { _ in false }) -> [SessionGroup] {
         var buckets: [String: [AgentSession]] = [:]
         var refs: [String: ProjectRef] = [:]
+        var roots: Set<String> = []
         for session in sessions {
             let ref = project(session.cwd)
             refs[session.cwd] = ref
-            buckets[ref.root, default: []].append(session)
+            roots.insert(ref.root)
+            buckets[isPlainTerminal(session) ? terminalsGroupID : ref.root, default: []].append(session)
         }
 
         var titleByRoot: [String: String] = [:]
-        for root in buckets.keys { titleByRoot[root] = groupTitle(root) }
+        for root in roots { titleByRoot[root] = groupTitle(root) }
         var titleCounts: [String: Int] = [:]
         for title in titleByRoot.values { titleCounts[title, default: 0] += 1 }
         for (root, title) in titleByRoot where (titleCounts[title] ?? 0) > 1 {
@@ -132,6 +143,15 @@ public enum SidebarBuilder {
         }
 
         let groups = buckets.map { root, members -> SessionGroup in
+            if root == terminalsGroupID {
+                // 终端组：行的 groupTitle 是各自所在的项目名（行里显示它，分得清是哪个目录的终端）。
+                let rows = members.map { s -> SidebarRow in
+                    let ref = refs[s.cwd] ?? ProjectRef(root: s.cwd, branch: nil, cwd: s.cwd)
+                    return row(for: s, ref: ref, groupTitle: titleByRoot[ref.root] ?? groupTitle(ref.root),
+                               meta: titles(s), unread: unread(s))
+                }.sorted(by: rowOrder)
+                return SessionGroup(id: root, title: L("group.terminals"), rows: rows)
+            }
             let title = titleByRoot[root] ?? groupTitle(root)
             let rows = members
                 .map { row(for: $0, ref: refs[$0.cwd] ?? ProjectRef(root: root, branch: nil, cwd: root),
