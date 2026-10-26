@@ -63,6 +63,19 @@ extension AppModel {
         AssistantDiag.log("claude parked aliases: \(aliases.count)")
     }
 
+    /// 把备份里的 Claude 对话放回 `~/.claude/projects/<同样的相对路径>`（已存在时不动）。
+    func restoreArchivedTranscript(_ archivedPath: String) -> Bool {
+        let source = TranscriptArchive.Source(name: "claude", root: TranscriptIndex.defaultRoot)
+        let archiveClaude = archiver.archiveRoot.appendingPathComponent(source.name).standardizedFileURL.path + "/"
+        let path = URL(fileURLWithPath: archivedPath).standardizedFileURL.path
+        guard path.hasPrefix(archiveClaude) else { return false }
+        let original = source.root.appendingPathComponent(String(path.dropFirst(archiveClaude.count)))
+        if FileManager.default.fileExists(atPath: original.path) { return true }
+        let ok = TranscriptArchiver.cloneReplacing(URL(fileURLWithPath: archivedPath), to: original)
+        AssistantDiag.log("archive: restored \(original.lastPathComponent) ok=\(ok)")
+        return ok
+    }
+
     /// 有对话记录的 Claude 会话（只缓存「有」：没有的可能稍后才写出来）。
     func claudeSessionHasTranscript(_ sid: String) -> Bool {
         if claudeTranscriptSeen.contains(sid) { return true }
@@ -367,6 +380,11 @@ extension AppModel {
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: cwd, isDirectory: &isDir), isDir.boolValue else {
             alert(L("alert.directoryMissing.title"), cwd)
+            return
+        }
+        // 只剩备份的对话：先把记录克隆回 Claude 的目录，`claude --resume` 才找得到。
+        if let archived = item.archivedPath, !restoreArchivedTranscript(archived) {
+            alert(L("alert.restoreArchive.title"), L("alert.restoreArchive.message"))
             return
         }
         let terminal = makeTerminal(id: UUID(), cwd: cwd, command: resume.command)

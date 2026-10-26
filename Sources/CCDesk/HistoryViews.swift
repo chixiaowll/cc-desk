@@ -99,6 +99,7 @@ struct HistoryPopoverRow: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            if item.archivedPath != nil { ArchivedTag(theme: theme) }
             if showAgent { AgentTag(kind: item.kind, theme: theme) }
             if hovering {
                 ResumeLabel(theme: theme)
@@ -306,6 +307,7 @@ struct PaletteRow: View {
                 .padding(.horizontal, 6)
                 .padding(.vertical, 1)
                 .background(RoundedRectangle(cornerRadius: 5).fill(theme.chip))
+            if entry.item.archivedPath != nil { ArchivedTag(theme: theme) }
             if showAgent { AgentTag(kind: entry.item.kind, theme: theme) }
             Group {
                 if active {
@@ -541,5 +543,21 @@ struct PaletteSearchField: NSViewRepresentable {
         if field.font != font { field.font = font }
         field.placeholderAttributedString = NSAttributedString(
             string: placeholder, attributes: [.foregroundColor: placeholderColor, .font: font])
+    }
+}
+
+/// 历史里「已归档」的标记：agent 已清理了这段对话的记录，只剩 CC Desk 的备份（恢复时自动放回）。
+struct ArchivedTag: View {
+    let theme: Theme
+
+    var body: some View {
+        Text(L("history.archived"))
+            .uiFont(size: 10.5, weight: .medium)
+            .foregroundStyle(theme.fg2)
+            .padding(.horizontal, 5)
+            .padding(.vertical, 1)
+            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(theme.line, lineWidth: 1))
+            .fixedSize()
+            .help(L("history.archived.help"))
     }
 }

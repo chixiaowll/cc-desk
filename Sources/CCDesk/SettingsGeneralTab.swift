@@ -71,6 +71,7 @@ struct SettingsGeneralTab: View {
                 }
                 Toggle(L("menu.showMenuBarIcon"), isOn: $preferences.menuBarIconShown)
             }
+            SettingsArchiveSection(archiver: model.archiver)
             Section(L("settings.general.hotkeys")) {
                 Toggle(L("menu.globalHotkeys"), isOn: $preferences.globalHotkeysEnabled)
                 hotkeyRow(.toggleMainWindow, L("settings.general.hotkey.main"))

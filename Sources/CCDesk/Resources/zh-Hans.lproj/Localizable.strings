@@ -717,3 +717,14 @@
 
 "alert.noConversation.title" = "找不到这段对话";
 "alert.noConversation.message" = "会话 %@ 在本机没有对话记录（可能是启动后没说过话就退出了）。可以从历史里选择要恢复的对话。";
+
+"history.archived" = "已归档";
+"history.archived.help" = "Claude 已清理了这段对话的记录，这是 CC Desk 的备份；恢复时会自动放回。";
+"alert.restoreArchive.title" = "无法恢复这段对话";
+"alert.restoreArchive.message" = "没能把备份放回 Claude 的目录，请检查磁盘空间或权限。";
+
+"settings.archive" = "对话备份";
+"settings.archive.toggle" = "自动备份 agent 的对话记录";
+"settings.archive.note" = "Claude 默认会删除 30 天前的对话，Codex、pi 也会清理。开启后 CC Desk 每 10 分钟把记录备份到 ~/.cc-desk/archive（用 APFS 克隆，原文件还在时几乎不占额外空间）。被 agent 删掉的对话仍会出现在历史里（标「已归档」），可以直接恢复。";
+"settings.archive.runNow" = "立即备份";
+"settings.archive.result" = "检查了 %1$d 个记录，更新了 %2$d 个";
