@@ -158,3 +158,4 @@
 
 "where.background" = "Claude background job (click to attach in a terminal)";
 "source.background" = "Background";
+"group.terminals" = "Terminals";

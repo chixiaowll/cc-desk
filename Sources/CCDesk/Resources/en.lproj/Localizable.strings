@@ -743,3 +743,4 @@
 "sidebar.recent.empty" = "No sessions active in the last 2 hours";
 "sidebar.others" = "All Sessions";
 "sidebar.split.help" = "Drag to resize the panes; double-click to split them evenly";
+"group.terminals.help" = "Plain terminals (no agent running); each row shows its folder";

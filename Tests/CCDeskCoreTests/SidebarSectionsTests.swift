@@ -63,3 +63,22 @@ final class SidebarLayoutTests: XCTestCase {
         XCTAssertEqual(layout.orderedRows.map(\.id), ["a2", "b1", "a1", "c1", "d1"])
     }
 }
+
+final class TerminalsGroupTests: ZhHansTestCase {
+    func testPlainTerminalsShareOneGroupAndKeepTheirFolder() {
+        func s(_ id: String, _ kind: AgentKind, _ cwd: String, host: SessionHost = .embedded(terminalID: UUID())) -> AgentSession {
+            AgentSession(id: id, kind: kind, sessionID: kind == .other ? nil : id, pid: 1, tty: nil, cwd: cwd, name: id,
+                         nameIsDerived: false, host: host, status: kind == .other ? .unknown : .idle, statusChangedAt: Date())
+        }
+        let groups = SidebarBuilder.build(sessions: [
+            s("claude1", .claude, "/w/app"), s("t1", .other, "/w/app"), s("t2", .other, "/w/web"),
+            s("gone", .other, "/w/old", host: .missing(terminalID: UUID())),
+        ], project: { ProjectRef(root: $0, branch: nil, cwd: $0) })
+        let terminals = groups.first { $0.id == SidebarBuilder.terminalsGroupID }
+        XCTAssertEqual(terminals?.title, "终端")
+        XCTAssertEqual(Set(terminals?.rows.map(\.id) ?? []), ["t1", "t2"])
+        XCTAssertEqual(Set(terminals?.rows.map(\.groupTitle) ?? []), ["app", "web"], "行里显示各自所在的目录")
+        XCTAssertEqual(groups.first { $0.id == "/w/app" }?.rows.map(\.id), ["claude1"])
+        XCTAssertNotNil(groups.first { $0.id == "/w/old" }, "目录缺失的占位仍按原目录")
+    }
+}

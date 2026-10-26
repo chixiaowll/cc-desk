@@ -743,3 +743,4 @@
 "sidebar.recent.empty" = "最近 2 小时没有活跃的会话";
 "sidebar.others" = "全部会话";
 "sidebar.split.help" = "上下拖动调整两栏高度，双击恢复各占一半";
+"group.terminals.help" = "普通终端（没有运行 agent）；每行显示它所在的目录";

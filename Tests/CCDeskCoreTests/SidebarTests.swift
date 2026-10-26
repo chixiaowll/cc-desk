@@ -218,7 +218,8 @@ final class SidebarTests: ZhHansTestCase {
         let codex = AgentSession(id: "term:y", kind: .codex, sessionID: nil, pid: 5, tty: nil, cwd: "/r/poems",
                                  name: "", nameIsDerived: true, host: .embedded(terminalID: UUID()),
                                  status: .unknown, statusChangedAt: Date())
-        let rows = build([shell, codex, s("ext", cwd: "/r/poems", status: .unknown)])[0].rows
+        // 普通终端单独在「终端」组（§35.2），所以把所有组的行合起来看。
+        let rows = build([shell, codex, s("ext", cwd: "/r/poems", status: .unknown)]).flatMap(\.rows)
         let labels = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0.statusLabel) })
         XCTAssertEqual(labels["term:x"], "终端")
         XCTAssertEqual(labels["term:y"], "未知", "an embedded agent with no status yet is not a plain shell")
@@ -319,7 +320,7 @@ final class SidebarTests: ZhHansTestCase {
             session("p", kind: .pi, host: .vscode),
             session("sh", kind: .other, host: .embedded(terminalID: tid)),
             session("m", kind: .other, host: .missing(terminalID: UUID())),
-        ])[0].rows
+        ]).flatMap(\.rows)
         let labels = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0.agentLabel) })
         XCTAssertEqual(labels["c"], "Claude")
         XCTAssertEqual(labels["x"], "Codex")
