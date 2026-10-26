@@ -744,3 +744,8 @@
 "sidebar.others" = "全部会话";
 "sidebar.split.help" = "上下拖动调整两栏高度，双击恢复各占一半";
 "group.terminals.help" = "普通终端（没有运行 agent）；每行显示它所在的目录";
+
+/* 详情区会话标签（设计 §36） */
+"tabs.more.help" = "还有 %d 个会话";
+"tabs.new.help" = "新建终端或会话";
+"tabs.new.chooseDir" = "选择其他目录…";
