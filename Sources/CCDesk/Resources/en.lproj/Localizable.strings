@@ -736,5 +736,9 @@
 "alert.stopJob.failed" = "Couldn't stop the background job";
 
 "sidebar.inactive" = "Inactive · %d";
-"sidebar.inactive.help" = "Sessions with no activity for over 24 hours (working, waiting, unread and selected ones stay above)";
+"sidebar.inactive.help" = "Sessions with no activity for over 24 hours";
 "sidebar.newInProject" = "New in “%@”";
+
+"sidebar.recent" = "Recently Active";
+"sidebar.recent.empty" = "No sessions active in the last 2 hours";
+"sidebar.others" = "All Sessions";

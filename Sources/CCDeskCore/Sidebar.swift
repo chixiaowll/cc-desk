@@ -326,3 +326,40 @@ public enum SidebarSections {
         return (active, inactive)
     }
 }
+
+/// 侧栏上下两栏（设计 §35.1）：上栏「最近活跃」= 在处理 / 等批准 / 未读，或 `recentWindow` 内有过状态变化的会话
+/// （按固定顺序，不因状态变化跳动；选中本身不算活跃，免得点了下面的会话它就跳走）；下栏是其余会话按目录分组，
+/// 其中超过 24 小时没动的再收进「不活跃」。
+public enum SidebarLayout {
+    public static let recentWindow: TimeInterval = 2 * 3600
+
+    public struct Result: Equatable, Sendable {
+        public let recent: [SidebarRow]
+        public let others: [SessionGroup]
+        public let inactive: [SessionGroup]
+
+        /// 从上到下的顺序（⌘1–9、⌘[ / ⌘]、快速切换都按它）。
+        public var orderedRows: [SidebarRow] { recent + others.flatMap(\.rows) + inactive.flatMap(\.rows) }
+    }
+
+    public static func isRecent(_ row: SidebarRow, now: Date) -> Bool {
+        if case .missing = row.session.host { return false }
+        if row.showsUnread || row.session.status.isActive { return true }
+        let changed = row.session.statusChangedAt
+        return changed != .distantPast && now.timeIntervalSince(changed) < recentWindow
+    }
+
+    public static func build(_ groups: [SessionGroup], now: Date) -> Result {
+        var recent: [SidebarRow] = []
+        var rest: [SessionGroup] = []
+        for group in groups {
+            let (hot, cold) = group.rows.reduce(into: ([SidebarRow](), [SidebarRow]())) { acc, row in
+                if isRecent(row, now: now) { acc.0.append(row) } else { acc.1.append(row) }
+            }
+            recent += hot
+            if !cold.isEmpty { rest.append(SessionGroup(id: group.id, title: group.title, rows: cold, branch: group.branch)) }
+        }
+        let split = SidebarSections.split(rest, selectedID: nil, now: now)
+        return Result(recent: recent, others: split.active, inactive: split.inactive)
+    }
+}
