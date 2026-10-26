@@ -277,8 +277,9 @@ final class AppModel: ObservableObject {
     }
 
     /// ⌘1–9 对应的会话：侧栏里从上到下的所有行（收起的组也算，跳过去时自动展开），最多 9 个。
+    /// ⌘1–9 / 语音「第 N 个」：只编「最近活跃」栏里的会话，从上到下（设计 §35.1）。
     var numberedRows: [SidebarRow] {
-        Array(orderedRows.prefix(9))
+        Array(sidebarLayout.recent.prefix(9))
     }
 
     /// 侧栏上下两栏（设计 §35.1）：最近活跃 / 其余（含收起的不活跃）。

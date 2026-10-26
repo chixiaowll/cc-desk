@@ -58,9 +58,14 @@ final class SidebarLayoutTests: XCTestCase {
         let layout = SidebarLayout.build(groups, now: now)
         XCTAssertEqual(layout.recent.map(\.id), ["a2", "b1"], "按固定顺序，不按时间排")
         XCTAssertEqual(layout.others.map(\.id), ["/a", "/c"])
-        XCTAssertEqual(layout.others.first?.rows.map(\.id), ["a1"], "已在上栏的会话不在下栏重复")
+        XCTAssertEqual(layout.others.first?.rows.map(\.id), ["a1"], "已在最近活跃的会话不在全部会话里重复")
         XCTAssertEqual(layout.inactive.map(\.id), ["/d"])
         XCTAssertEqual(layout.orderedRows.map(\.id), ["a2", "b1", "a1", "c1", "d1"])
+
+        let placements = layout.placements
+        XCTAssertEqual(placements["b1"], .init(section: .recent, position: 2), "最近活跃按栏内顺序编号（与 ⌘1–9 一致）")
+        XCTAssertEqual(placements["c1"], .init(section: .all, position: 2), "全部会话从 1 重新编号")
+        XCTAssertEqual(placements["d1"], .init(section: .inactive, position: 1))
     }
 }
 

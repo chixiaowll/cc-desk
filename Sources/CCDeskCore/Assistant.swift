@@ -18,12 +18,15 @@ public struct AssistantSessionInfo: Equatable, Sendable {
     public let delegatedTask: String?
     /// 会话当前使用的模型；还没有模型信息时为 nil。
     public let model: AgentModelInfo?
-    /// 侧栏里从上到下的位置（1 起，与 ⌘1–9 一致）；用来理解「第一个 / 最上面那个 / 1 号」。0 = 未知。
+    /// 所在的侧栏栏（最近活跃 / 全部会话 / 不活跃）；nil = 未知，不写进上下文。
+    public let section: SidebarLayout.Section?
+    /// 在所在栏里从上到下的位置（1 起；最近活跃栏的编号与 ⌘1–9 一致）；用来理解「第一个 / 全部会话里第 3 个」。
+    /// 0 = 未知，不写进上下文。
     public let position: Int
 
     public init(rowID: String, shortID: String = "", title: String, dir: String, agent: AgentKind, status: AgentStatus,
                 isSelected: Bool, isEmbedded: Bool = true, delegatedTask: String? = nil, model: AgentModelInfo? = nil,
-                position: Int = 0) {
+                section: SidebarLayout.Section? = nil, position: Int = 0) {
         self.rowID = rowID
         self.shortID = shortID
         self.title = title
@@ -34,13 +37,14 @@ public struct AssistantSessionInfo: Equatable, Sendable {
         self.isEmbedded = isEmbedded
         self.delegatedTask = delegatedTask
         self.model = model
+        self.section = section
         self.position = position
     }
 
     func with(shortID: String) -> AssistantSessionInfo {
         AssistantSessionInfo(rowID: rowID, shortID: shortID, title: title, dir: dir, agent: agent, status: status,
                              isSelected: isSelected, isEmbedded: isEmbedded, delegatedTask: delegatedTask, model: model,
-                             position: position)
+                             section: section, position: position)
     }
 
     /// 给模型看的一项（list_sessions / 上下文共用）。
@@ -49,6 +53,7 @@ public struct AssistantSessionInfo: Equatable, Sendable {
             "id": .string(shortID), "title": .string(AssistantContext.clip(title, AssistantContext.titleLimit)),
             "dir": .string(dir), "agent": .string(agent.rawValue), "status": .string(AssistantContext.statusCode(status)),
         ]
+        if let section { item["section"] = .string(section.rawValue) }
         if position > 0 { item["position"] = .number(Double(position)) }
         if isSelected { item["selected"] = true }
         if !isEmbedded { item["embedded"] = false }
@@ -231,9 +236,11 @@ public enum AssistantPrompt {
     verbatim: fix obvious transcription errors and drop filler words, but never rephrase, expand, translate or \
     answer it yourself. Relayed speech ("问他一下X", "跟它说X", "告诉它X", "让它X") is content X for that session. \
     Use submit=true only when the user also says to send it ("…然后发出去", "直接发").
-    - Ordinal references to sessions ("第一个", "第3个窗口", "最上面那个", "最后一个", "倒数第二个", "1 号", "switch to session 2") \
-    mean the session's `position` in the latest Context (sidebar order, top = 1, the same numbers as ⌘1–9): find it \
-    and call switch_to with that session's id.
+    - The sidebar has two panes. Each session's `section` says where it is: "recent" = 最近活跃 (the lower pane), \
+    "all" = 全部会话 (the upper pane), "inactive" = 不活跃 (folded at the end of 全部会话); `position` counts from the \
+    top within that section, starting at 1. Ordinal references ("第一个", "第3个窗口", "最后一个", "倒数第二个", "1 号", \
+    "switch to session 2") mean section "recent" (the same numbers as ⌘1–9) unless the user names another pane \
+    ("全部会话里第二个" → "all", "不活跃的第一个" → "inactive"): find that session and call switch_to with its id.
     - new_session only when explicitly asked ("新开", "新建", "开一个"; default agent claude). Its prompt is the \
     user's words for the new agent, verbatim like type_text (e.g. "让它看下 README" → prompt "看下 README").
     - "发了吧" / "提交" / "send it" → press_key enter in the session you last typed into (else the selected one). \
