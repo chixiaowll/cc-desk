@@ -10,9 +10,6 @@ struct SidebarView: View {
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var themes = ThemeStore.shared
 
-    /// 下栏「最近活跃」占两栏总高度的比例（默认各一半；拖分割线调整，记在 UserDefaults）。
-    @AppStorage("sidebarRecentRatio") private var recentRatio: Double = 0.5
-
     init(model: AppModel) {
         self.model = model
         _clock = ObservedObject(wrappedValue: model.clock)
@@ -23,44 +20,14 @@ struct SidebarView: View {
         let groups = model.groups
         let layout = SidebarLayout.build(groups, now: clock.now)
         VStack(spacing: 0) {
-          GeometryReader { proxy in
-            VStack(spacing: 0) {
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    if !groups.isEmpty {
-                        PaneSectionTitle(text: L("sidebar.others"), count: layout.others.reduce(0) { $0 + $1.rows.count }
-                                             + layout.inactive.reduce(0) { $0 + $1.rows.count },
-                                         icon: "square.stack", tint: theme.fg3, theme: theme)
-                    }
-                    groupList(layout.others, theme: theme)
-                    if !layout.inactive.isEmpty {
-                        InactiveSectionHeader(count: layout.inactive.reduce(0) { $0 + $1.rows.count },
-                                              expanded: model.inactiveExpanded, theme: theme) {
-                            withAnimation(.easeInOut(duration: 0.15)) { model.inactiveExpanded.toggle() }
-                        }
-                        .padding(.top, layout.others.isEmpty ? 0 : 6)
-                        if model.inactiveExpanded { groupList(layout.inactive, theme: theme) }
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 12)
-            }
-            .overlay {
-                if groups.isEmpty {
-                    Text(L("sidebar.empty"))
-                        .uiFont(size: 12)
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(theme.fg3)
-                }
-            }
             // 「最近活跃」在下面（离鼠标、⌘ 编号近）；⌘1–9、⌘[ / ⌘] 只在这一栏里切换（设计 §35.1）。
-            if !groups.isEmpty {
-                SidebarSplitHandle(theme: theme, ratio: $recentRatio, total: proxy.size.height - 7)
-                RecentPane(model: model, rows: layout.recent, now: clock.now, theme: theme,
-                           height: (proxy.size.height - 7) * recentRatio)
+            SidebarSplit(showsBottom: !groups.isEmpty, theme: theme) {
+                OthersPane(model: model, layout: layout, isEmpty: groups.isEmpty, now: clock.now, theme: theme)
+                    .equatable()
+            } bottom: {
+                RecentPane(model: model, rows: layout.recent, now: clock.now, theme: theme)
+                    .equatable()
             }
-            }
-          }
             SidebarFooter(rows: groups.flatMap(\.rows), usage: model.claudeUsage, now: clock.now, theme: theme,
                           tokens: model.tokenOverview,
                           onOpenUsage: { model.refreshUsageNow(); model.refreshTokens(force: true) })
@@ -88,18 +55,107 @@ struct SidebarView: View {
     }
 }
 
-extension SidebarView {
+/// 上下两栏的容器（设计 §35.1）：拖分割线时只改这里的两栏高度。拖动中的比例放在 @State，松手才写进 UserDefaults；
+/// 两栏内容是 Equatable 视图，高度变化不会让每一行重新计算，拖起来不卡。
+struct SidebarSplit<Top: View, Bottom: View>: View {
+    let showsBottom: Bool
+    let theme: Theme
+    let top: Top
+    let bottom: Bottom
+
+    /// 下栏「最近活跃」占两栏总高度的比例（默认各一半，20%–80%）。
+    @AppStorage("sidebarRecentRatio") private var storedRatio: Double = 0.5
+    @State private var dragRatio: Double?
+    @State private var dragStart: Double?
+
+    init(showsBottom: Bool, theme: Theme, @ViewBuilder top: () -> Top, @ViewBuilder bottom: () -> Bottom) {
+        self.showsBottom = showsBottom
+        self.theme = theme
+        self.top = top()
+        self.bottom = bottom()
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let total = max(0, proxy.size.height - SidebarSplitHandle.height)
+            let ratio = dragRatio ?? storedRatio
+            VStack(spacing: 0) {
+                top.frame(maxHeight: .infinity)
+                if showsBottom {
+                    SidebarSplitHandle(theme: theme, onDrag: { dy in
+                        guard total > 0 else { return }
+                        let base = dragStart ?? storedRatio
+                        if dragStart == nil { dragStart = base }
+                        // 往上拖（dy 为负）下栏变大。
+                        dragRatio = min(max(base - Double(dy) / total, 0.2), 0.8)
+                    }, onEnd: {
+                        if let dragRatio { storedRatio = dragRatio }
+                        dragRatio = nil
+                        dragStart = nil
+                    }, onDoubleClick: { storedRatio = 0.5 })
+                    bottom.frame(height: max(total * ratio, 60))
+                }
+            }
+        }
+    }
+}
+
+/// 上栏「其他会话」：目录分组（单会话目录合并成一行），超过 24 小时没动的收进「不活跃」。
+struct OthersPane: View, Equatable {
+    @ObservedObject var model: AppModel
+    let layout: SidebarLayout.Result
+    let isEmpty: Bool
+    let now: Date
+    let theme: Theme
+
+    /// 只比较外部传入的内容（模型的变化由 @ObservedObject 自己触发重绘）。
+    static func == (lhs: OthersPane, rhs: OthersPane) -> Bool {
+        lhs.model === rhs.model && lhs.layout == rhs.layout && lhs.isEmpty == rhs.isEmpty && lhs.now == rhs.now
+            && lhs.theme.id == rhs.theme.id && lhs.theme.isDark == rhs.theme.isDark
+    }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 2) {
+                if !isEmpty {
+                    PaneSectionTitle(text: L("sidebar.others"), count: layout.others.reduce(0) { $0 + $1.rows.count }
+                                         + layout.inactive.reduce(0) { $0 + $1.rows.count },
+                                     icon: "square.stack", tint: theme.fg3, theme: theme)
+                }
+                groupList(layout.others)
+                if !layout.inactive.isEmpty {
+                    InactiveSectionHeader(count: layout.inactive.reduce(0) { $0 + $1.rows.count },
+                                          expanded: model.inactiveExpanded, theme: theme) {
+                        withAnimation(.easeInOut(duration: 0.15)) { model.inactiveExpanded.toggle() }
+                    }
+                    .padding(.top, layout.others.isEmpty ? 0 : 6)
+                    if model.inactiveExpanded { groupList(layout.inactive) }
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.bottom, 12)
+        }
+        .overlay {
+            if isEmpty {
+                Text(L("sidebar.empty"))
+                    .uiFont(size: 12)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(theme.fg3)
+            }
+        }
+    }
+
     /// 一串目录：只有一个会话的目录合并成一行（设计 §35），其余照旧「目录行 + 会话行」。
     @ViewBuilder
-    func groupList(_ groups: [SessionGroup], theme: Theme) -> some View {
+    private func groupList(_ groups: [SessionGroup]) -> some View {
         ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
             if group.rows.count == 1, let row = group.rows.first {
-                SingleSessionGroupRow(model: model, group: group, row: row, now: clock.now, theme: theme)
+                SingleSessionGroupRow(model: model, group: group, row: row, now: now, theme: theme)
                     .padding(.bottom, 2)
             } else {
                 let collapsed = model.collapsed.contains(group.id)
                 let previousExpanded = index > 0 && groups[index - 1].rows.count > 1 && !model.collapsed.contains(groups[index - 1].id)
-                GroupSectionView(model: model, group: group, collapsed: collapsed, now: clock.now, theme: theme)
+                GroupSectionView(model: model, group: group, collapsed: collapsed, now: now, theme: theme)
                     .padding(.top, previousExpanded ? 2 : 0)
                     .padding(.bottom, collapsed ? 0 : 8)
             }
@@ -110,12 +166,16 @@ extension SidebarView {
 /// 下栏「最近活跃」（设计 §35.1）：标题 + 独立滚动的会话行（行里带项目名）。没有时显示一行说明。
 /// ⌘1–9 只编这一栏里的会话，⌘[ / ⌘] 也只在这一栏里循环。整栏是一张带描边的圆角卡片（详情区的底色，与标题栏的
 /// 会话标签同色），一眼和上栏分开。
-struct RecentPane: View {
+struct RecentPane: View, Equatable {
     @ObservedObject var model: AppModel
     let rows: [SidebarRow]
     let now: Date
     let theme: Theme
-    let height: Double
+
+    static func == (lhs: RecentPane, rhs: RecentPane) -> Bool {
+        lhs.model === rhs.model && lhs.rows == rhs.rows && lhs.now == rhs.now
+            && lhs.theme.id == rhs.theme.id && lhs.theme.isDark == rhs.theme.isDark
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -147,29 +207,26 @@ struct RecentPane: View {
         .padding(.horizontal, 8)
         .padding(.top, 2)
         .padding(.bottom, 8)
-        .frame(height: max(height, 60))
     }
 }
 
 /// 上下两栏之间的分割线：上下拖动调整下栏占比（20%–80%，默认 50%；往上拖下栏变大）；双击回到各一半。
 struct SidebarSplitHandle: View {
+    static let height: CGFloat = 7
+
     let theme: Theme
-    @Binding var ratio: Double
-    let total: Double
-    @State private var start: Double?
+    /// 相对按下时的位移（向下为正）。
+    let onDrag: (CGFloat) -> Void
+    let onEnd: () -> Void
+    let onDoubleClick: () -> Void
 
     var body: some View {
         ZStack {
             theme.side
             theme.line.frame(height: 1)
-            ResizeHandle(vertical: true, onDrag: { dy in
-                guard total > 0 else { return }
-                let base = start ?? ratio
-                if start == nil { start = base }
-                ratio = min(max(base - Double(dy) / total, 0.2), 0.8)
-            }, onEnd: { _ in start = nil }, onDoubleClick: { ratio = 0.5 })
+            ResizeHandle(vertical: true, onDrag: onDrag, onEnd: { _ in onEnd() }, onDoubleClick: onDoubleClick)
         }
-        .frame(height: 7)
+        .frame(height: Self.height)
         .help(L("sidebar.split.help"))
     }
 }
