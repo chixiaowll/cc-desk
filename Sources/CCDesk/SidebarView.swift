@@ -10,8 +10,8 @@ struct SidebarView: View {
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var themes = ThemeStore.shared
 
-    /// 上栏「最近活跃」的高度（拖分割线调整，记在 UserDefaults）。
-    @AppStorage("sidebarRecentHeight") private var recentHeight: Double = 260
+    /// 上栏「最近活跃」占两栏总高度的比例（默认各一半；拖分割线调整，记在 UserDefaults）。
+    @AppStorage("sidebarRecentRatio") private var recentRatio: Double = 0.5
 
     init(model: AppModel) {
         self.model = model
@@ -23,9 +23,12 @@ struct SidebarView: View {
         let groups = model.groups
         let layout = SidebarLayout.build(groups, now: clock.now)
         VStack(spacing: 0) {
+          GeometryReader { proxy in
+            VStack(spacing: 0) {
             if !groups.isEmpty {
-                RecentPane(model: model, rows: layout.recent, now: clock.now, theme: theme, height: recentHeight)
-                SidebarSplitHandle(theme: theme, height: $recentHeight)
+                RecentPane(model: model, rows: layout.recent, now: clock.now, theme: theme,
+                           height: (proxy.size.height - 7) * recentRatio)
+                SidebarSplitHandle(theme: theme, ratio: $recentRatio, total: proxy.size.height - 7)
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
@@ -54,6 +57,8 @@ struct SidebarView: View {
                         .foregroundStyle(theme.fg3)
                 }
             }
+            }
+          }
             SidebarFooter(rows: groups.flatMap(\.rows), usage: model.claudeUsage, now: clock.now, theme: theme,
                           tokens: model.tokenOverview,
                           onOpenUsage: { model.refreshUsageNow(); model.refreshTokens(force: true) })
@@ -132,14 +137,15 @@ struct RecentPane: View {
                 .padding(.bottom, 6)
             }
         }
-        .frame(height: max(height, 80))
+        .frame(height: max(height, 60))
     }
 }
 
-/// 上下两栏之间的分割线：上下拖动调整上栏高度（80pt 到 640pt）。
+/// 上下两栏之间的分割线：上下拖动调整上栏占比（20%–80%，默认 50%）；双击回到各一半。
 struct SidebarSplitHandle: View {
     let theme: Theme
-    @Binding var height: Double
+    @Binding var ratio: Double
+    let total: Double
     @State private var start: Double?
 
     var body: some View {
@@ -147,12 +153,14 @@ struct SidebarSplitHandle: View {
             theme.side
             theme.line.frame(height: 1)
             ResizeHandle(vertical: true, onDrag: { dy in
-                let base = start ?? height
+                guard total > 0 else { return }
+                let base = start ?? ratio
                 if start == nil { start = base }
-                height = min(max(base + Double(dy), 80), 640)
-            }, onEnd: { _ in start = nil })
+                ratio = min(max(base + Double(dy) / total, 0.2), 0.8)
+            }, onEnd: { _ in start = nil }, onDoubleClick: { ratio = 0.5 })
         }
         .frame(height: 7)
+        .help(L("sidebar.split.help"))
     }
 }
 
