@@ -29,7 +29,8 @@ struct SidebarView: View {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     if !groups.isEmpty {
                         PaneSectionTitle(text: L("sidebar.others"), count: layout.others.reduce(0) { $0 + $1.rows.count }
-                                             + layout.inactive.reduce(0) { $0 + $1.rows.count }, theme: theme)
+                                             + layout.inactive.reduce(0) { $0 + $1.rows.count },
+                                         icon: "square.stack", tint: theme.fg3, theme: theme)
                     }
                     groupList(layout.others, theme: theme)
                     if !layout.inactive.isEmpty {
@@ -107,7 +108,8 @@ extension SidebarView {
 }
 
 /// 下栏「最近活跃」（设计 §35.1）：标题 + 独立滚动的会话行（行里带项目名）。没有时显示一行说明。
-/// ⌘1–9 只编这一栏里的会话，⌘[ / ⌘] 也只在这一栏里循环。
+/// ⌘1–9 只编这一栏里的会话，⌘[ / ⌘] 也只在这一栏里循环。整栏是一张带描边的圆角卡片（详情区的底色，与标题栏的
+/// 会话标签同色），一眼和上栏分开。
 struct RecentPane: View {
     @ObservedObject var model: AppModel
     let rows: [SidebarRow]
@@ -117,8 +119,8 @@ struct RecentPane: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PaneSectionTitle(text: L("sidebar.recent"), count: rows.count, theme: theme)
-                .padding(.horizontal, 12)
+            PaneSectionTitle(text: L("sidebar.recent"), count: rows.count, icon: "bolt.fill", tint: theme.dot, theme: theme)
+                .padding(.horizontal, 4)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(rows) { row in
@@ -135,10 +137,16 @@ struct RecentPane: View {
                             .padding(.vertical, 6)
                     }
                 }
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 4)
                 .padding(.bottom, 6)
             }
         }
+        .background(RoundedRectangle(cornerRadius: 10).fill(theme.main))
+        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(theme.line, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .padding(.horizontal, 8)
+        .padding(.top, 2)
+        .padding(.bottom, 8)
         .frame(height: max(height, 60))
     }
 }
@@ -166,16 +174,19 @@ struct SidebarSplitHandle: View {
     }
 }
 
-/// 栏标题：「最近活跃 · 3」「全部会话 · 18」。
+/// 栏标题：图标 +「最近活跃 3」「其他会话 18」。
 struct PaneSectionTitle: View {
     let text: String
     let count: Int
+    let icon: String
+    let tint: Color
     let theme: Theme
     @Environment(\.uiScale) private var uiScale
 
     var body: some View {
         HStack(spacing: 6) {
-            Text(text).uiFont(size: 11, weight: .semibold).foregroundStyle(theme.fg3)
+            Image(systemName: icon).uiFont(size: 10.5, weight: .semibold).foregroundStyle(tint)
+            Text(text).uiFont(size: 12, weight: .semibold).foregroundStyle(theme.fg2)
             if count > 0 {
                 Text("\(count)").uiFont(size: 10.5, weight: .semibold, monospacedDigit: true).foregroundStyle(theme.fg3)
                     .padding(.horizontal, 5)
@@ -184,7 +195,7 @@ struct PaneSectionTitle: View {
             Spacer()
         }
         .padding(.horizontal, 10)
-        .frame(height: uiScale.metric(26))
+        .frame(height: uiScale.metric(28))
     }
 }
 
