@@ -44,10 +44,10 @@ struct DetailView: View {
     /// 工具栏这一行开头被系统占用的宽度：两侧留白；侧栏收起时再加上红绿灯（约 70pt）和侧栏开关（约 50pt）。
     private var leadingChrome: CGFloat { sidebarCollapsed ? 160 : 40 }
 
-    /// 给胶囊（约 90pt）、麦克风按钮（约 34pt）和两侧留白预留空间；宽度未知时沿用 520。
-    private var titleMaxWidth: CGFloat {
+    /// 会话标签条的宽度：给右侧的胶囊（约 90pt）、改动文件开关（约 34pt）和留白预留空间；宽度未知时沿用 520。
+    private var tabsMaxWidth: CGFloat {
         guard width > 0 else { return 520 }
-        return min(520, max(120, width - 184 - leadingChrome))
+        return max(150, width - 184 - leadingChrome)
     }
 
     /// 标题栏这一行的宽度：详情区宽度减去开头被占用的部分；不超过实际可用的宽度，否则整项会被收进「>>」溢出菜单。
@@ -93,11 +93,12 @@ struct DetailView: View {
             // macOS 上 .primaryAction 会被放在工具栏前端、紧挨标题，所以不用它。
             // 标题在左；状态胶囊和「改动的文件」开关固定在标题栏最右端（与左上角的侧栏开关对称），
             // 位置不随标题长短移动。macOS 14 的工具栏没有弹性间距，所以让这一项撑满详情区宽度。
+            // 左边是「最近活跃」会话的标签条（设计 §36），右边是当前会话的状态胶囊。
             ToolbarItem(placement: .navigation) {
-                if let row {
-                    HStack(spacing: 6) {
-                        DetailTitle(row: row, theme: theme, maxWidth: titleMaxWidth)
-                        Spacer(minLength: 12)
+                HStack(spacing: 6) {
+                    SessionTabBar(model: model, current: row, theme: theme, maxWidth: tabsMaxWidth)
+                    Spacer(minLength: 12)
+                    if let row {
                         ConversationBadge(conversation: model.conversation, theme: theme)
                         StatusPill(status: row.session.status, label: row.statusLabel, missing: false,
                                    unread: row.showsUnread, theme: theme)
@@ -105,10 +106,10 @@ struct DetailView: View {
                             TouchedFilesToggle(files: model.touchedFiles, theme: theme)
                         }
                     }
-                    .frame(width: toolbarRowWidth)
-                    // 工具栏高度由系统固定：标题栏这一行最多放大到「大」，免得两行标题被裁掉。
-                    .environment(\.uiScale, UIScale(factor: min(uiScale.factor, UIScale.toolbarMaxFactor)))
                 }
+                .frame(width: toolbarRowWidth)
+                // 工具栏高度由系统固定：标题栏这一行最多放大到「大」，免得两行标签被裁掉。
+                .environment(\.uiScale, UIScale(factor: min(uiScale.factor, UIScale.toolbarMaxFactor)))
             }
         }
     }
@@ -237,33 +238,6 @@ struct ResizeHandle: NSViewRepresentable {
     }
 }
 
-struct DetailTitle: View {
-    let row: SidebarRow
-    let theme: Theme
-    var maxWidth: CGFloat = 520
-    @Environment(\.uiScale) private var uiScale
-
-    var body: some View {
-        let path = row.session.cwd.replacingOccurrences(of: NSHomeDirectory(), with: "~")
-        VStack(alignment: .leading, spacing: 0) {
-            Text(row.displayName)
-                .uiFont(size: 13.5, weight: .semibold)
-                .foregroundStyle(theme.fg1)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .frame(height: uiScale.metric(18))
-            Text(row.session.kind.isAgent ? "\(row.agentModelLabel ?? row.session.kind.displayName) · \(path)" : path)
-                .uiFont(size: 11.5)
-                .foregroundStyle(theme.fg2)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .frame(height: uiScale.metric(15))
-        }
-        .frame(maxWidth: maxWidth, alignment: .leading)
-        .help(row.tooltip)
-    }
-}
-
 /// 状态胶囊（详情区标题栏右侧）。
 struct StatusPill: View {
     let status: AgentStatus
@@ -389,8 +363,14 @@ struct AgentPicker: View {
 struct AgentLaunchMenu: View {
     @ObservedObject var model: AppModel
     let cwd: String
+    /// 「新建终端」放在最前（标题栏的「+」）；默认放在最后。
+    var terminalFirst = false
 
     var body: some View {
+        if terminalFirst {
+            Button(L("newTerminal.title")) { model.newSession(cwd: cwd, kind: .other) }
+            Divider()
+        }
         ForEach(AgentKind.launchable, id: \.self) { kind in
             let availability = model.availability(of: kind)
             Button {
@@ -400,7 +380,9 @@ struct AgentLaunchMenu: View {
             }
             .disabled(!availability.isEnabled)
         }
-        Divider()
-        Button(L("newTerminal.title")) { model.newSession(cwd: cwd, kind: .other) }
+        if !terminalFirst {
+            Divider()
+            Button(L("newTerminal.title")) { model.newSession(cwd: cwd, kind: .other) }
+        }
     }
 }

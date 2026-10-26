@@ -131,11 +131,15 @@ extension AppModel {
     /// ⌘T / 工具栏终端按钮：直接开一个普通终端（不弹窗）。目录取当前会话的目录，没有选中会话时取家目录。
     @discardableResult
     func newTerminalHere() -> UUID? {
-        let cwd = selectedRow.map(\.session.cwd).flatMap { dir -> String? in
+        newSession(cwd: launchDirectory(for: selectedRow), kind: .other, select: true)
+    }
+
+    /// 在某个会话「旁边」新建时用的目录：它的工作目录（还在时），否则家目录。
+    func launchDirectory(for row: SidebarRow?) -> String {
+        row.map(\.session.cwd).flatMap { dir -> String? in
             var isDir: ObjCBool = false
             return FileManager.default.fileExists(atPath: dir, isDirectory: &isDir) && isDir.boolValue ? dir : nil
         } ?? NSHomeDirectory()
-        return newSession(cwd: cwd, kind: .other, select: true)
     }
 
     /// 切到某一行；在收起的组里时先展开，让选中的那一行看得见。
