@@ -113,6 +113,9 @@ final class AppModel: ObservableObject {
     let launchedUptime = ProcessInfo.processInfo.systemUptime
     /// 只在 `queue` 上使用（非线程安全）。
     let transcripts = TranscriptIndex()
+    /// CC Desk 的对话记录备份（设计 §33）与它的 Claude 部分的索引（只在 `queue` 上使用）。
+    let archiver = TranscriptArchiver()
+    let archivedTranscripts = TranscriptIndex(root: TranscriptArchive.defaultRoot.appendingPathComponent("claude", isDirectory: true))
     /// Codex / pi 会话文件索引；只在 `queue` 上使用。
     let agentIndex = AgentSessionIndex()
     /// OpenCode 会话的 jsonl 镜像（设计 §30）；只在 `queue` 上使用。数据库没变时一次同步只是两次 stat。
@@ -203,6 +206,7 @@ final class AppModel: ObservableObject {
     func start() {
         conversation.host = self
         startCommandHintMonitor()
+        archiver.start()
         work.start()
         companion.start()
         startControlServer()

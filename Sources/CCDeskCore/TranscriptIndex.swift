@@ -8,11 +8,14 @@ public struct HistoryItem: Identifiable, Equatable, Sendable {
     public let lastPrompt: String?
     public let modifiedAt: Date
     public let kind: AgentKind
+    /// 只剩 CC Desk 备份的对话（agent 自己已把记录清理掉，设计 §33）：备份文件路径；nil 为普通历史。
+    public var archivedPath: String?
     public var id: String { sessionID }
 
     public init(sessionID: String, cwd: String, title: String, lastPrompt: String?, modifiedAt: Date,
-                kind: AgentKind = .claude) {
+                kind: AgentKind = .claude, archivedPath: String? = nil) {
         self.kind = kind
+        self.archivedPath = archivedPath
         self.sessionID = sessionID
         self.cwd = cwd
         self.title = title
@@ -96,6 +99,11 @@ public final class TranscriptIndex {
         misses = misses.filter { time.timeIntervalSince($0.value) < Self.missTTL }
         misses[sessionID] = time
         return nil
+    }
+
+    /// 根目录下所有记录的会话 id（文件名去掉扩展名）。
+    public func sessionIDs() -> Set<String> {
+        Set(allTranscriptFiles().map { $0.deletingPathExtension().lastPathComponent })
     }
 
     private func allTranscriptFiles() -> [URL] {

@@ -88,7 +88,16 @@ extension AppModel {
         queue.async { [weak self] in
             guard let self else { return }
             self.openCodeMirror.sync()
-            let items = (transcripts.history(excluding: live.union(superseded)) + self.agentIndex.history(excluding: live))
+            // 只剩备份的 Claude 对话（原记录已被 Claude 清理）：一并列出，标为已归档；改名留下的旧版本（名字里带日期）不列。
+            let present = transcripts.sessionIDs()
+            let archived = self.archivedTranscripts.history(excluding: live.union(superseded).union(present))
+                .filter { !$0.sessionID.contains(".") }
+                .map { item -> HistoryItem in
+                    var copy = item
+                    copy.archivedPath = self.archivedTranscripts.path(forSession: item.sessionID)?.path
+                    return copy
+                }
+            let items = (transcripts.history(excluding: live.union(superseded)) + archived + self.agentIndex.history(excluding: live))
                 .sorted { $0.modifiedAt > $1.modifiedAt }
             let entries = items.map { item -> HistoryEntry in
                 let root = resolver.resolve(item.cwd).root
