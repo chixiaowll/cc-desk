@@ -742,3 +742,4 @@
 "sidebar.recent" = "最近活跃";
 "sidebar.recent.empty" = "最近 2 小时没有活跃的会话";
 "sidebar.others" = "全部会话";
+"sidebar.split.help" = "上下拖动调整两栏高度，双击恢复各占一半";

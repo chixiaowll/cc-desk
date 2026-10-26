@@ -179,10 +179,13 @@ struct ResizeHandle: NSViewRepresentable {
     var vertical = false
     let onDrag: (CGFloat) -> Void
     let onEnd: (CGFloat) -> Void
+    /// 双击（如恢复默认比例）；nil 不处理。
+    var onDoubleClick: (() -> Void)? = nil
 
     final class HandleView: NSView {
         var onDrag: ((CGFloat) -> Void)?
         var onEnd: ((CGFloat) -> Void)?
+        var onDoubleClick: (() -> Void)?
         var vertical = false
         private var startX: CGFloat?
 
@@ -197,6 +200,10 @@ struct ResizeHandle: NSViewRepresentable {
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
         override func mouseDown(with event: NSEvent) {
+            if event.clickCount == 2, let onDoubleClick {
+                startX = nil
+                return onDoubleClick()
+            }
             startX = position
         }
 
@@ -217,6 +224,7 @@ struct ResizeHandle: NSViewRepresentable {
         view.vertical = vertical
         view.onDrag = onDrag
         view.onEnd = onEnd
+        view.onDoubleClick = onDoubleClick
         return view
     }
 
@@ -224,6 +232,7 @@ struct ResizeHandle: NSViewRepresentable {
         view.vertical = vertical
         view.onDrag = onDrag
         view.onEnd = onEnd
+        view.onDoubleClick = onDoubleClick
         view.window?.invalidateCursorRects(for: view)
     }
 }
