@@ -26,6 +26,8 @@ struct SessionRowView: View {
     var shortcut: Int? = nil
     /// 悬停提示里追加的 token 用量（设计 §27）；nil 不显示。
     var tokens: String? = nil
+    /// 单会话目录合并成一行时（设计 §35），第二行开头显示的项目名；nil 不显示。
+    var projectName: String? = nil
     @State private var hovering = false
     @Environment(\.uiScale) private var uiScale
 
@@ -130,7 +132,12 @@ struct SessionRowView: View {
             return Text(L("status.directoryMissing")).fontWeight(.medium).foregroundColor(theme.pillMissFg)
                 + Text(" · \(row.session.cwd.replacingOccurrences(of: NSHomeDirectory(), with: "~"))").foregroundColor(theme.fg2)
         }
-        return statusText + agentSuffix + modelSuffix
+        return projectPrefix + statusText + agentSuffix + modelSuffix
+    }
+
+    private var projectPrefix: Text {
+        guard let projectName else { return Text("") }
+        return Text("\(projectName) · ").fontWeight(.medium).foregroundColor(theme.fg2)
     }
 
     private var statusText: Text {

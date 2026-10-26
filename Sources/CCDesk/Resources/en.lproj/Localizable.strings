@@ -734,3 +734,7 @@
 "confirm.stopJob.title" = "Stop “%@”?";
 "confirm.stopJob.message" = "It is %@. The conversation is kept and can be resumed from History.";
 "alert.stopJob.failed" = "Couldn't stop the background job";
+
+"sidebar.inactive" = "Inactive · %d";
+"sidebar.inactive.help" = "Sessions with no activity for over 24 hours (working, waiting, unread and selected ones stay above)";
+"sidebar.newInProject" = "New in “%@”";
