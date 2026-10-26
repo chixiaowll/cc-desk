@@ -24,7 +24,7 @@ struct SidebarView: View {
         let layout = SidebarLayout.build(groups, now: clock.now)
         VStack(spacing: 0) {
             // 上面是稳定的全部会话列表，底部是最近活跃快捷栏（离鼠标近，⌘1–9、⌘[ / ⌘] 只在这里切换；设计 §37）。
-            SidebarSplit(showsBottom: !groups.isEmpty, topCollapsed: allCollapsed && !groups.isEmpty, theme: theme) {
+            SidebarSplit(showsBottom: !groups.isEmpty, theme: theme) {
                 OthersPane(model: model, layout: layout, isEmpty: groups.isEmpty, now: clock.now, theme: theme,
                            collapsed: allCollapsed) {
                     withAnimation(.easeInOut(duration: 0.18)) { allCollapsed.toggle() }
@@ -61,12 +61,11 @@ struct SidebarView: View {
     }
 }
 
-/// 侧栏主体（设计 §37）：上面「全部会话」列表，底部「最近活跃」固定占拖分割线设定的比例（默认一半，20%–80%）；
-/// 「全部会话」收起时只剩它的标题行，「最近活跃」占满其余高度（不显示分割线）。
+/// 侧栏主体（设计 §37）：上面「全部会话」列表，底部「最近活跃」固定占拖分割线设定的比例（默认一半，20%–80%）。
+/// 「全部会话」收起时只隐藏列表，「最近活跃」的位置和高度不变（点击位置不跟着跳）。
 /// 拖动中的比例放在 @State，松手才写进 UserDefaults；两部分内容是 Equatable 视图，高度变化不会让每一行重新计算，拖起来不卡。
 struct SidebarSplit<Top: View, Bottom: View>: View {
     let showsBottom: Bool
-    let topCollapsed: Bool
     let theme: Theme
     let top: Top
     let bottom: Bottom
@@ -75,28 +74,14 @@ struct SidebarSplit<Top: View, Bottom: View>: View {
     @State private var dragRatio: Double?
     @State private var dragStart: Double?
 
-    init(showsBottom: Bool, topCollapsed: Bool, theme: Theme, @ViewBuilder top: () -> Top,
-         @ViewBuilder bottom: () -> Bottom) {
+    init(showsBottom: Bool, theme: Theme, @ViewBuilder top: () -> Top, @ViewBuilder bottom: () -> Bottom) {
         self.showsBottom = showsBottom
-        self.topCollapsed = topCollapsed
         self.theme = theme
         self.top = top()
         self.bottom = bottom()
     }
 
     var body: some View {
-        if topCollapsed {
-            VStack(spacing: 0) {
-                top
-                theme.line.frame(height: 1)
-                bottom.frame(maxHeight: .infinity)
-            }
-        } else {
-            split
-        }
-    }
-
-    private var split: some View {
         GeometryReader { proxy in
             let total = max(0, proxy.size.height - SidebarSplitHandle.height)
             let height = max(total * (dragRatio ?? storedRatio), min(60, total))
@@ -122,7 +107,8 @@ struct SidebarSplit<Top: View, Bottom: View>: View {
 }
 
 /// 上面「全部会话」：所有会话按目录分组（单会话目录合并成一行），超过 24 小时没动的收进「不活跃」。
-/// 会话不会因为变活跃而挪走，位置稳定。标题行固定在顶部，点它收起 / 展开整个列表。
+/// 会话不会因为变活跃而挪走，位置稳定。标题行固定在顶部，点它收起 / 展开列表（收起时只留标题行，下面空着，
+/// 「最近活跃」不挪位置）。
 struct OthersPane: View, Equatable {
     @ObservedObject var model: AppModel
     let layout: SidebarLayout.Result
@@ -153,6 +139,8 @@ struct OthersPane: View, Equatable {
             }
             if !collapsed || isEmpty {
                 list
+            } else {
+                Spacer(minLength: 0)
             }
         }
     }
@@ -275,20 +263,13 @@ struct PaneSectionTitle: View {
     let icon: String
     let tint: Color
     var trailing: String? = nil
-    /// 可折叠的标题：nil 不显示箭头；true 收起（朝右），false 展开（朝下）。
+    /// 可折叠的标题：nil 不显示箭头；true 收起（朝右），false 展开（朝下）。箭头在标题行最右侧。
     var chevron: Bool? = nil
     let theme: Theme
     @Environment(\.uiScale) private var uiScale
 
     var body: some View {
         HStack(spacing: 6) {
-            if let chevron {
-                Image(systemName: "chevron.right")
-                    .uiFont(size: 9, weight: .semibold)
-                    .rotationEffect(.degrees(chevron ? 0 : 90))
-                    .foregroundStyle(theme.fg3)
-                    .frame(width: 10)
-            }
             Image(systemName: icon).uiFont(size: 10.5, weight: .semibold).foregroundStyle(tint)
             Text(text).uiFont(size: 12, weight: .semibold).foregroundStyle(theme.fg2)
             if count > 0 {
@@ -299,6 +280,13 @@ struct PaneSectionTitle: View {
             Spacer()
             if let trailing {
                 Text(trailing).uiFont(size: 10.5, monospacedDigit: true).foregroundStyle(theme.fg3)
+            }
+            if let chevron {
+                Image(systemName: "chevron.right")
+                    .uiFont(size: 10, weight: .semibold)
+                    .rotationEffect(.degrees(chevron ? 0 : 90))
+                    .foregroundStyle(theme.fg3)
+                    .frame(width: 12)
             }
         }
         .padding(.horizontal, 10)
