@@ -353,13 +353,38 @@ public enum SidebarSections {
 public enum SidebarLayout {
     public static let recentWindow: TimeInterval = 2 * 3600
 
+    /// 会话所在的栏：下栏「最近活跃」、上栏「全部会话」、上栏折叠的「不活跃」。
+    public enum Section: String, Equatable, Sendable {
+        case recent, all, inactive
+    }
+
+    /// 会话在侧栏里的位置：哪一栏、栏内从上到下第几个（1 起；最近活跃的编号与 ⌘1–9 一致）。
+    public struct Placement: Equatable, Sendable {
+        public let section: Section
+        public let position: Int
+
+        public init(section: Section, position: Int) {
+            self.section = section
+            self.position = position
+        }
+    }
+
     public struct Result: Equatable, Sendable {
         public let recent: [SidebarRow]
         public let others: [SessionGroup]
         public let inactive: [SessionGroup]
 
-        /// 从上到下的顺序（⌘1–9、⌘[ / ⌘]、快速切换都按它）。
+        /// 快速切换的顺序：最近活跃、全部会话、不活跃。
         public var orderedRows: [SidebarRow] { recent + others.flatMap(\.rows) + inactive.flatMap(\.rows) }
+
+        /// 每个会话的栏与栏内编号（行 id → 位置）。
+        public var placements: [String: Placement] {
+            var out: [String: Placement] = [:]
+            for (section, rows) in [(Section.recent, recent), (.all, others.flatMap(\.rows)), (.inactive, inactive.flatMap(\.rows))] {
+                for (index, row) in rows.enumerated() { out[row.id] = Placement(section: section, position: index + 1) }
+            }
+            return out
+        }
     }
 
     public static func isRecent(_ row: SidebarRow, now: Date) -> Bool {

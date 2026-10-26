@@ -80,7 +80,7 @@ extension AppModel {
         focusSelectedTerminal()
     }
 
-    /// ⌘1–9：按侧栏从上到下的顺序（与按住 ⌘ 时侧栏上显示的编号一致）。
+    /// ⌘1–9：「最近活跃」栏里从上到下的会话（与按住 ⌘ 时侧栏上显示的编号一致）。
     func selectNumbered(index: Int) {
         let rows = numberedRows
         guard rows.indices.contains(index) else { return NSSound.beep() }
@@ -147,9 +147,9 @@ extension AppModel {
         activate(row)
     }
 
-    /// ⌘] / ⌘[：按侧栏顺序切到下一个 / 上一个会话（含收起的组，首尾相接）。
+    /// ⌘] / ⌘[：在「最近活跃」栏里切到下一个 / 上一个会话（首尾相接）；当前会话不在栏里时从第一个 / 最后一个开始。
     func selectAdjacent(step: Int) {
-        let rows = orderedRows
+        let rows = sidebarLayout.recent
         guard let id = SessionSwitcher.adjacent(rows.map(\.id), current: selectedID, step: step),
               let row = rows.first(where: { $0.id == id }) else { return NSSound.beep() }
         activateRevealing(row)

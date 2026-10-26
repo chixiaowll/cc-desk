@@ -9,15 +9,16 @@ extension AppModel: AssistantHost {
 
     /// 侧栏会话（带稳定短 id），按侧栏顺序。
     func assistantSessions() -> [AssistantSessionInfo] {
-        var position = 0
+        // 每个会话带上所在栏与栏内编号：「第 N 个」默认指最近活跃（与 ⌘1–9 同号），也能说「全部会话里第 N 个」。
+        let placements = sidebarLayout.placements
         return groups.flatMap { group in
             group.rows.map { row in
-                position += 1
+                let placement = placements[row.id]
                 return AssistantSessionInfo(rowID: row.id, shortID: toolbox.shortID(forRow: row.id), title: row.displayName,
                                      dir: group.title, agent: row.session.kind, status: row.session.status,
                                      isSelected: row.id == selectedID, isEmbedded: row.session.host.isEmbedded,
                                      delegatedTask: work.delegatedTask(rowID: row.id), model: row.model,
-                                     position: position)
+                                     section: placement?.section, position: placement?.position ?? 0)
             }
         }
     }

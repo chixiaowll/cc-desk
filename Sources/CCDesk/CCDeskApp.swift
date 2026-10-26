@@ -172,7 +172,7 @@ enum CCDeskMain {
     }
 }
 
-/// 菜单「切换到」：⌘1–9 对应侧栏从上到下的会话，菜单里直接写出会话名。
+/// 菜单「切换到」：⌘1–9 对应「最近活跃」栏里从上到下的会话，菜单里直接写出会话名。
 private struct SwitchSessionMenuItems: View {
     @ObservedObject var model: AppModel
 

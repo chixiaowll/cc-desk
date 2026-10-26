@@ -10,7 +10,7 @@ struct SidebarView: View {
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var themes = ThemeStore.shared
 
-    /// 上栏「最近活跃」占两栏总高度的比例（默认各一半；拖分割线调整，记在 UserDefaults）。
+    /// 下栏「最近活跃」占两栏总高度的比例（默认各一半；拖分割线调整，记在 UserDefaults）。
     @AppStorage("sidebarRecentRatio") private var recentRatio: Double = 0.5
 
     init(model: AppModel) {
@@ -25,11 +25,6 @@ struct SidebarView: View {
         VStack(spacing: 0) {
           GeometryReader { proxy in
             VStack(spacing: 0) {
-            if !groups.isEmpty {
-                RecentPane(model: model, rows: layout.recent, now: clock.now, theme: theme,
-                           height: (proxy.size.height - 7) * recentRatio)
-                SidebarSplitHandle(theme: theme, ratio: $recentRatio, total: proxy.size.height - 7)
-            }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     if !groups.isEmpty {
@@ -56,6 +51,12 @@ struct SidebarView: View {
                         .multilineTextAlignment(.center)
                         .foregroundStyle(theme.fg3)
                 }
+            }
+            // 「最近活跃」在下面（离鼠标、⌘ 编号近）；⌘1–9、⌘[ / ⌘] 只在这一栏里切换（设计 §35.1）。
+            if !groups.isEmpty {
+                SidebarSplitHandle(theme: theme, ratio: $recentRatio, total: proxy.size.height - 7)
+                RecentPane(model: model, rows: layout.recent, now: clock.now, theme: theme,
+                           height: (proxy.size.height - 7) * recentRatio)
             }
             }
           }
@@ -105,7 +106,8 @@ extension SidebarView {
     }
 }
 
-/// 上栏「最近活跃」（设计 §35.1）：标题 + 独立滚动的会话行（行里带项目名）。没有时显示一行说明。
+/// 下栏「最近活跃」（设计 §35.1）：标题 + 独立滚动的会话行（行里带项目名）。没有时显示一行说明。
+/// ⌘1–9 只编这一栏里的会话，⌘[ / ⌘] 也只在这一栏里循环。
 struct RecentPane: View {
     @ObservedObject var model: AppModel
     let rows: [SidebarRow]
@@ -141,7 +143,7 @@ struct RecentPane: View {
     }
 }
 
-/// 上下两栏之间的分割线：上下拖动调整上栏占比（20%–80%，默认 50%）；双击回到各一半。
+/// 上下两栏之间的分割线：上下拖动调整下栏占比（20%–80%，默认 50%；往上拖下栏变大）；双击回到各一半。
 struct SidebarSplitHandle: View {
     let theme: Theme
     @Binding var ratio: Double
@@ -156,7 +158,7 @@ struct SidebarSplitHandle: View {
                 guard total > 0 else { return }
                 let base = start ?? ratio
                 if start == nil { start = base }
-                ratio = min(max(base + Double(dy) / total, 0.2), 0.8)
+                ratio = min(max(base - Double(dy) / total, 0.2), 0.8)
             }, onEnd: { _ in start = nil }, onDoubleClick: { ratio = 0.5 })
         }
         .frame(height: 7)
