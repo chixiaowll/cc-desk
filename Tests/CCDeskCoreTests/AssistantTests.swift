@@ -185,14 +185,15 @@ final class AssistantTests: ZhHansTestCase {
 
     func testSessionPositionInContextJSON() {
         let info = AssistantSessionInfo(rowID: "r", shortID: "s1", title: "t", dir: "d", agent: .claude, status: .idle,
-                                        isSelected: false, section: .all, position: 3)
+                                        isSelected: false, position: 3, list: .all, listPosition: 5)
         XCTAssertEqual(info.json["position"]?.intValue, 3)
-        XCTAssertEqual(info.json["section"]?.stringValue, "all")
+        XCTAssertEqual(info.json["list"]?.stringValue, "all")
+        XCTAssertEqual(info.json["listPosition"]?.intValue, 5)
         XCTAssertTrue(AssistantPrompt.residentSystem.contains("position"))
-        XCTAssertTrue(AssistantPrompt.residentSystem.contains("section"))
+        XCTAssertTrue(AssistantPrompt.residentSystem.contains("listPosition"))
 
         let unknown = AssistantSessionInfo(rowID: "r", title: "t", dir: "d", agent: .claude, status: .idle, isSelected: false)
-        XCTAssertNil(unknown.json["section"])
+        XCTAssertNil(unknown.json["list"])
         XCTAssertNil(unknown.json["position"])
     }
 }

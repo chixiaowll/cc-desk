@@ -20,12 +20,12 @@ struct SidebarView: View {
         let groups = model.groups
         let layout = SidebarLayout.build(groups, now: clock.now)
         VStack(spacing: 0) {
-            // 「最近活跃」在下面（离鼠标、⌘ 编号近）；⌘1–9、⌘[ / ⌘] 只在这一栏里切换（设计 §35.1）。
+            // 上面是稳定的全部会话列表，底部是最近活跃快捷栏（离鼠标近，⌘1–9、⌘[ / ⌘] 只在这里切换；设计 §37）。
             SidebarSplit(showsBottom: !groups.isEmpty, theme: theme) {
                 OthersPane(model: model, layout: layout, isEmpty: groups.isEmpty, now: clock.now, theme: theme)
                     .equatable()
             } bottom: {
-                RecentPane(model: model, rows: layout.recent, now: clock.now, theme: theme)
+                RecentDock(model: model, rows: layout.recent, now: clock.now, theme: theme)
                     .equatable()
             }
             SidebarFooter(rows: groups.flatMap(\.rows), usage: model.claudeUsage, now: clock.now, theme: theme,
@@ -55,18 +55,21 @@ struct SidebarView: View {
     }
 }
 
-/// 上下两栏的容器（设计 §35.1）：拖分割线时只改这里的两栏高度。拖动中的比例放在 @State，松手才写进 UserDefaults；
-/// 两栏内容是 Equatable 视图，高度变化不会让每一行重新计算，拖起来不卡。
+/// 侧栏主体（设计 §37）：上面「全部会话」列表铺满，底部「最近活跃」快捷栏按内容自适应高度——最多占到拖分割线
+/// 设定的比例（默认一半，20%–80%），会话少时自动变矮、把高度还给上面的列表。拖动中的比例放在 @State，松手才写进
+/// UserDefaults；两部分内容是 Equatable 视图，高度变化不会让每一行重新计算，拖起来不卡。
 struct SidebarSplit<Top: View, Bottom: View>: View {
     let showsBottom: Bool
     let theme: Theme
     let top: Top
     let bottom: Bottom
 
-    /// 下栏「最近活跃」占两栏总高度的比例（默认各一半，20%–80%）。
     @AppStorage("sidebarRecentRatio") private var storedRatio: Double = 0.5
     @State private var dragRatio: Double?
     @State private var dragStart: Double?
+    /// 快捷栏内容需要的高度（由 RecentDock 量出来报上来）。
+    @State private var bottomIdeal: CGFloat?
+    @Environment(\.uiScale) private var uiScale
 
     init(showsBottom: Bool, theme: Theme, @ViewBuilder top: () -> Top, @ViewBuilder bottom: () -> Bottom) {
         self.showsBottom = showsBottom
@@ -78,29 +81,38 @@ struct SidebarSplit<Top: View, Bottom: View>: View {
     var body: some View {
         GeometryReader { proxy in
             let total = max(0, proxy.size.height - SidebarSplitHandle.height)
-            let ratio = dragRatio ?? storedRatio
+            let limit = total * (dragRatio ?? storedRatio)
+            let height = max(min(limit, bottomIdeal ?? limit), min(uiScale.metric(64), total))
             VStack(spacing: 0) {
                 top.frame(maxHeight: .infinity)
                 if showsBottom {
                     SidebarSplitHandle(theme: theme, onDrag: { dy in
                         guard total > 0 else { return }
-                        let base = dragStart ?? storedRatio
+                        // 从当前实际高度开始算（内容少时快捷栏比设定的比例矮）；往上拖（dy 为负）变高。
+                        let base = dragStart ?? Double(height / total)
                         if dragStart == nil { dragStart = base }
-                        // 往上拖（dy 为负）下栏变大。
                         dragRatio = min(max(base - Double(dy) / total, 0.2), 0.8)
                     }, onEnd: {
                         if let dragRatio { storedRatio = dragRatio }
                         dragRatio = nil
                         dragStart = nil
                     }, onDoubleClick: { storedRatio = 0.5 })
-                    bottom.frame(height: max(total * ratio, 60))
+                    bottom.frame(height: height)
                 }
             }
         }
+        .onPreferenceChange(RecentDockHeightKey.self) { bottomIdeal = $0 }
     }
 }
 
-/// 上栏「其他会话」：目录分组（单会话目录合并成一行），超过 24 小时没动的收进「不活跃」。
+/// 快捷栏把内容需要的高度报给 SidebarSplit。
+struct RecentDockHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat? = nil
+    static func reduce(value: inout CGFloat?, nextValue: () -> CGFloat?) { value = nextValue() ?? value }
+}
+
+/// 上面「全部会话」：所有会话按目录分组（单会话目录合并成一行），超过 24 小时没动的收进「不活跃」。
+/// 会话不会因为变活跃而挪走，位置稳定。
 struct OthersPane: View, Equatable {
     @ObservedObject var model: AppModel
     let layout: SidebarLayout.Result
@@ -163,53 +175,114 @@ struct OthersPane: View, Equatable {
     }
 }
 
-/// 下栏「最近活跃」（设计 §35.1）：标题 + 独立滚动的会话行（行里带项目名）。没有时显示一行说明。
-/// ⌘1–9 只编这一栏里的会话，⌘[ / ⌘] 也只在这一栏里循环。整栏铺一层淡蓝底（与分割线、闪电图标同色系），
-/// 行的对齐与上栏一致，只靠底色和分割线区分。
-struct RecentPane: View, Equatable {
+/// 底部「最近活跃」快捷栏（设计 §37）：一行一个会话（状态点 + 名字 + 项目，右侧状态或时间），和上面两行的会话卡片
+/// 形状不同，一眼分得开；底色与详情区、标题栏的会话标签一致。⌘1–9 按这里从上到下编号，⌘[ / ⌘] 也只在这里循环。
+struct RecentDock: View, Equatable {
     @ObservedObject var model: AppModel
     let rows: [SidebarRow]
     let now: Date
     let theme: Theme
+    @Environment(\.uiScale) private var uiScale
 
-    static func == (lhs: RecentPane, rhs: RecentPane) -> Bool {
+    static func == (lhs: RecentDock, rhs: RecentDock) -> Bool {
         lhs.model === rhs.model && lhs.rows == rhs.rows && lhs.now == rhs.now
             && lhs.theme.id == rhs.theme.id && lhs.theme.isDark == rhs.theme.isDark
     }
 
     var body: some View {
+        let header = uiScale.metric(28)
         VStack(alignment: .leading, spacing: 0) {
-            PaneSectionTitle(text: L("sidebar.recent"), count: rows.count, icon: "bolt.fill", tint: theme.dot, theme: theme)
+            PaneSectionTitle(text: L("sidebar.recent"), count: rows.count, icon: "bolt.fill", tint: theme.accent,
+                             trailing: rows.isEmpty ? nil : L("sidebar.recent.shortcuts"), theme: theme)
                 .padding(.horizontal, 12)
+                .frame(height: header)
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
+                LazyVStack(alignment: .leading, spacing: 1) {
                     ForEach(rows) { row in
-                        if let group = model.groups.first(where: { $0.rows.contains { $0.id == row.id } }) {
-                            SingleSessionGroupRow(model: model, group: group, row: row, now: now, theme: theme,
-                                                  reorderable: false)
-                        }
+                        RecentDockRow(model: model, row: row, now: now, theme: theme)
                     }
                     if rows.isEmpty {
                         Text(L("sidebar.recent.empty"))
                             .uiFont(size: 11.5)
                             .foregroundStyle(theme.fg3)
                             .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
+                            .padding(.vertical, 4)
                     }
                 }
                 .padding(.horizontal, 12)
-                .padding(.bottom, 6)
+                .padding(.bottom, 8)
+                .background(GeometryReader { proxy in
+                    Color.clear.preference(key: RecentDockHeightKey.self, value: proxy.size.height + header)
+                })
             }
         }
-        .background(theme.dot.opacity(SidebarSplitHandle.tintOpacity))
+        .background(theme.main)
     }
 }
 
-/// 上下两栏之间的分割线（细蓝线 + 拖动把手）：上下拖动调整下栏占比（20%–80%，默认 50%；往上拖下栏变大）；双击回到各一半。
+/// 快捷栏里的一行（30pt）：状态点、会话名、项目名；右侧在处理 / 等批准时显示彩色状态，否则显示时间；
+/// 按住 ⌘ 时换成编号。点一下切过去，右键菜单与侧栏行相同，也可以拖进分屏。
+struct RecentDockRow: View {
+    @ObservedObject var model: AppModel
+    let row: SidebarRow
+    let now: Date
+    let theme: Theme
+    @State private var hovering = false
+    @Environment(\.uiScale) private var uiScale
+
+    var body: some View {
+        let selected = row.id == model.selectedID
+        let status = row.session.status
+        HStack(spacing: 8) {
+            PaneStatusDot(row: row, theme: theme)
+            Text(row.displayName)
+                .uiFont(size: 12.5, weight: selected || row.showsUnread ? .semibold : .medium)
+                .foregroundStyle(theme.fg1)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .layoutPriority(1)
+            Text(row.groupTitle)
+                .uiFont(size: 11)
+                .foregroundStyle(theme.fg3)
+                .lineLimit(1)
+                .truncationMode(.tail)
+            Spacer(minLength: 4)
+            if model.commandHeld, let number = model.shortcutNumber(of: row.id) {
+                Text("⌘\(number)")
+                    .uiFont(size: 10.5, weight: .semibold, monospacedDigit: true)
+                    .foregroundStyle(theme.chipWorkFg)
+                    .padding(.horizontal, 5)
+                    .frame(height: uiScale.metric(16))
+                    .background(Capsule().fill(theme.accent))
+            } else if status.isWaiting {
+                Text(row.statusLabel).uiFont(size: 10.5, weight: .semibold).foregroundStyle(theme.pillWaitBg)
+            } else if status == .working {
+                Text(row.statusLabel).uiFont(size: 10.5, weight: .semibold).foregroundStyle(theme.dot)
+            } else if row.showsUnread {
+                Text(L("status.done")).uiFont(size: 10.5, weight: .semibold).foregroundStyle(theme.unread)
+            } else {
+                Text(RelativeTime.short(from: row.session.statusChangedAt, now: now))
+                    .uiFont(size: 10.5, monospacedDigit: true)
+                    .foregroundStyle(theme.fg3)
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: uiScale.metric(30))
+        .background(RoundedRectangle(cornerRadius: 7).fill(selected ? theme.sel : hovering ? theme.hover : Color.clear))
+        .overlay { if selected { RoundedRectangle(cornerRadius: 7).strokeBorder(theme.selLine, lineWidth: 1) } }
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .onTapGesture { model.activate(row) }
+        .contextMenu { RowMenu(model: model, row: row) }
+        .draggable("row:\(row.id)")
+        .help(row.tooltip)
+    }
+}
+
+/// 列表和快捷栏之间的分界（快捷栏的上沿）：一道细线 + 中间的小把手（主题强调色）；上下拖动调整快捷栏最多占的
+/// 高度（20%–80%，默认 50%；往上拖变高），双击回到一半。
 struct SidebarSplitHandle: View {
-    static let height: CGFloat = 12
-    /// 下栏「最近活跃」的淡蓝底（分割线下半截同色，接得上）。
-    static let tintOpacity = 0.06
+    static let height: CGFloat = 9
 
     let theme: Theme
     /// 相对按下时的位移（向下为正）。
@@ -218,14 +291,10 @@ struct SidebarSplitHandle: View {
     let onDoubleClick: () -> Void
 
     var body: some View {
-        // 一道细蓝线 + 中间的蓝色小把手；线以下与「最近活跃」同样的淡蓝底，两栏的分界一眼可见又不突兀。
-        ZStack {
-            VStack(spacing: 0) {
-                theme.side
-                theme.dot.opacity(Self.tintOpacity)
-            }
-            theme.dot.opacity(0.55).frame(height: 1)
-            Capsule().fill(theme.dot).frame(width: 32, height: 4)
+        ZStack(alignment: .top) {
+            theme.main
+            theme.line.frame(height: 1)
+            Capsule().fill(theme.accent.opacity(0.75)).frame(width: 30, height: 4).padding(.top, 3)
             ResizeHandle(vertical: true, onDrag: onDrag, onEnd: { _ in onEnd() }, onDoubleClick: onDoubleClick)
         }
         .frame(height: Self.height)
@@ -233,12 +302,13 @@ struct SidebarSplitHandle: View {
     }
 }
 
-/// 栏标题：图标 +「最近活跃 3」「其他会话 18」。
+/// 栏标题：图标 +「最近活跃 3」「全部会话 18」，右侧可带一句淡色提示（如「⌘1–9」）。
 struct PaneSectionTitle: View {
     let text: String
     let count: Int
     let icon: String
     let tint: Color
+    var trailing: String? = nil
     let theme: Theme
     @Environment(\.uiScale) private var uiScale
 
@@ -252,6 +322,9 @@ struct PaneSectionTitle: View {
                     .background(Capsule().fill(theme.chip))
             }
             Spacer()
+            if let trailing {
+                Text(trailing).uiFont(size: 10.5, monospacedDigit: true).foregroundStyle(theme.fg3)
+            }
         }
         .padding(.horizontal, 10)
         .frame(height: uiScale.metric(28))
@@ -321,7 +394,6 @@ struct SingleSessionGroupRow: View {
                        showAgentLabel: model.showAgentLabel,
                        showModel: showModel,
                        detached: row.session.host.terminalID.map(model.isDetached) ?? false,
-                       shortcut: model.commandHeld ? model.shortcutNumber(of: row.id) : nil,
                        tokens: model.tokenTooltip(for: row),
                        projectName: projectName)
             .onTapGesture { model.activate(row) }
@@ -371,8 +443,7 @@ struct GroupSectionView: View {
                                        showAgentLabel: showAgentLabel,
                                        showModel: showModel,
                                        detached: row.session.host.terminalID.map(model.isDetached) ?? false,
-                                       shortcut: model.commandHeld ? model.shortcutNumber(of: row.id) : nil,
-                                       tokens: model.tokenTooltip(for: row),
+                                                       tokens: model.tokenTooltip(for: row),
                                        projectName: group.id == SidebarBuilder.terminalsGroupID ? row.groupTitle : nil)
                             .onTapGesture { model.activate(row) }
                             .contextMenu {
@@ -442,21 +513,6 @@ struct GroupHeaderView: View {
         .contentShape(Rectangle())
         .onTapGesture { toggle() }
         .onHover { hovering = $0 }
-        .overlay(alignment: .trailing) {
-            // 收起的组：按住 ⌘ 时把组里会话的编号显示在组标题上。
-            if collapsed, model.commandHeld {
-                let numbers = group.rows.compactMap { model.shortcutNumber(of: $0.id) }
-                if !numbers.isEmpty {
-                    Text(numbers.map { "⌘\($0)" }.joined(separator: " "))
-                        .uiFont(size: 11, weight: .semibold, monospacedDigit: true)
-                        .foregroundStyle(theme.chipWorkFg)
-                        .padding(.horizontal, 6)
-                        .frame(height: uiScale.metric(18))
-                        .background(Capsule().fill(theme.accent))
-                        .padding(.trailing, uiScale.metric(26))
-                }
-            }
-        }
         .help(group.id == SidebarBuilder.terminalsGroupID ? L("group.terminals.help") : group.id.replacingOccurrences(of: NSHomeDirectory(), with: "~"))
         .contextMenu {
             MoveMenu { model.moveGroup(group.id, $0) }

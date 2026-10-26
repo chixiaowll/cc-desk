@@ -9,7 +9,7 @@ extension AppModel: AssistantHost {
 
     /// 侧栏会话（带稳定短 id），按侧栏顺序。
     func assistantSessions() -> [AssistantSessionInfo] {
-        // 每个会话带上所在栏与栏内编号：「第 N 个」默认指最近活跃（与 ⌘1–9 同号），也能说「其他会话里第 N 个」。
+        // 每个会话带上快捷栏编号（与 ⌘1–9 同号）和在全部会话列表里的位置：「第 N 个」默认指最近活跃，也能说「全部会话里第 N 个」。
         let placements = sidebarLayout.placements
         return groups.flatMap { group in
             group.rows.map { row in
@@ -18,7 +18,8 @@ extension AppModel: AssistantHost {
                                      dir: group.title, agent: row.session.kind, status: row.session.status,
                                      isSelected: row.id == selectedID, isEmbedded: row.session.host.isEmbedded,
                                      delegatedTask: work.delegatedTask(rowID: row.id), model: row.model,
-                                     section: placement?.section, position: placement?.position ?? 0)
+                                     position: placement?.recent ?? 0, list: placement?.section,
+                                     listPosition: placement?.position ?? 0)
             }
         }
     }
