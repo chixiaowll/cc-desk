@@ -2,6 +2,7 @@ import SwiftUI
 import CCDeskCore
 
 /// 目录行的内容（图标、目录名、分支、计数、折叠箭头），固定 28pt 高（随界面文字倍率）；不含悬停、点击与拖放。
+/// 左侧与会话行对齐：同样 8pt 起、图标占 26pt、间距 9pt，目录名和单会话合并行的会话名在同一条竖线上。
 struct GroupHeaderLabel: View {
     let group: SessionGroup
     let collapsed: Bool
@@ -12,11 +13,11 @@ struct GroupHeaderLabel: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            HStack(spacing: 10) {
+            HStack(spacing: 9) {
                 Image(systemName: "folder")
                     .uiFont(size: 12.5)
                     .foregroundStyle(theme.fg2)
-                    .frame(width: uiScale.metric(30))
+                    .frame(width: uiScale.metric(26))
                 HStack(spacing: 6) {
                     Text(group.title)
                         .uiFont(size: 13, weight: .semibold)
@@ -34,7 +35,7 @@ struct GroupHeaderLabel: View {
                     }
                 }
             }
-            .padding(.leading, 10)
+            .padding(.leading, 8)
             .frame(maxWidth: .infinity, alignment: .leading)
             GroupCounts(group: group, collapsed: collapsed, theme: theme)
                 .opacity(countsHidden ? 0 : 1)
