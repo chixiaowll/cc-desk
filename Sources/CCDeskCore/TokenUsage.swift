@@ -250,6 +250,11 @@ enum ByteScan {
         return base.distance(to: p.assumingMemoryBound(to: UInt8.self))
     }
 
+    static func contains(_ hay: UnsafeBufferPointer<UInt8>, _ needle: [UInt8]) -> Bool {
+        guard let base = hay.baseAddress, !needle.isEmpty, needle.count <= hay.count else { return false }
+        return needle.withUnsafeBufferPointer { n in memmem(base, hay.count, n.baseAddress, n.count) != nil }
+    }
+
     static func findLast(_ hay: UnsafeBufferPointer<UInt8>, _ needle: StaticString) -> Int? {
         var last: Int?
         var from = 0
