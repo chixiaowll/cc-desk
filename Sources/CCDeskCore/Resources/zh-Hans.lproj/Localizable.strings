@@ -159,3 +159,15 @@
 "where.background" = "Claude 后台任务（点击在终端里接回）";
 "source.background" = "后台";
 "group.terminals" = "终端";
+
+/* 定时任务的模板与补跑（设计 §38） */
+"tasks.backfill.intro" = "按日期从早到晚，依次完成下面 %d 个任务（%@ – %@），做完一个再做下一个：";
+"tasks.template.daily.name" = "每日工作小结";
+"tasks.template.daily.folder" = "工作小结";
+"tasks.template.daily.prompt" = "运行 `ccdesk activity --date {{date}}`，看 {{date_label}} 在各个 agent 会话里做了什么（你的消息和每轮结论、改动的文件、你的 git 提交、当天产出的文档）。整理成当天的工作小结，写进当前目录下的 `{{month}}.md`：每天一节，标题是 `## {{date}}`，最新的一天放在最上面；这一节已存在就整节替换，不要改动其他日期。按项目分组，每条写清做了什么、结论是什么；没做完的事放在这一节最后的「待跟进」。不要写入任何密码、token 等凭据；那天没有记录就只写一句「无记录」。";
+"tasks.template.weekly.name" = "每周周报草稿";
+"tasks.template.weekly.folder" = "周报";
+"tasks.template.weekly.prompt" = "运行 `ccdesk activity --from {{week_start}} --to {{date}} --brief`，看这一周每天的会话和提交；需要某一天的细节时再运行 `ccdesk activity --date <那一天>`。写一份周报草稿，存为当前目录下的 `周报-{{date}}.md`：本周完成、进行中、风险和需要的支持、下周计划。讲结果，不写实现细节，一屏读完。只写草稿，不要提交或发送到任何外部系统；不要写入任何凭据。";
+"tasks.template.standup.name" = "站会摘要";
+"tasks.template.standup.folder" = "站会";
+"tasks.template.standup.prompt" = "运行 `ccdesk activity --date {{prev_workday}}`，看上一个工作日做了什么。整理成站会摘要：昨天做了什么、今天打算做什么（从没做完的事推断）、有什么卡住了，每部分不超过 3 条。存为当前目录下的 `站会-{{date}}.md`，并在会话里直接输出摘要。";

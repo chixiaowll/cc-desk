@@ -161,6 +161,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 /// `--skills-selftest` 时只读扫描本机技能并打印各来源的数量与名字（设计 §21）；`--files-selftest` 时在临时目录里
 /// 自检项目监视与提到的文件（设计 §17）；`--proc-selftest` 时对照原生进程表与 ps、`--perf-selftest` 时量空闲开销（设计 §26）；`--consult-test` 时用真实的
 /// claude 验证顾问的只读参数后退出（设计 §14）；`--companion-test` 时用真实的 claude 验证通用助手（设计 §24）；`--assistant-api-selftest` 时用本机假服务验证 OpenAI 兼容接口后端（设计 §22）；
+/// `--activity` 时打印某天的活动记录（`ccdesk activity`，设计 §38）；
 /// 否则拿单实例锁（已有实例时激活它并退出）后启动 App。
 @main
 enum CCDeskMain {
@@ -181,6 +182,7 @@ enum CCDeskMain {
         CompanionTest.runIfRequested()
         AssistantAPISelfTest.runIfRequested()
         PushSecretImport.runIfRequested()
+        ActivityCommand.runIfRequested()
         SingleInstance.acquireOrHandOff()
         CCDeskApp.main()
     }

@@ -1,0 +1,190 @@
+import Foundation
+
+/// 定时任务（设计 §38）：到点在指定目录新开一个 agent 会话，发一句话。CC Desk 只管「什么时候、在哪个目录、用哪个
+/// agent、发什么、放行哪些工具」，具体做什么由提示词（和其中用到的技能）决定；会话像别的会话一样出现在侧栏，状态、
+/// 通知、手机推送都照常。任务存在 `~/.cc-desk/scheduled-tasks.json`，只在本机。
+public struct ScheduledTask: Codable, Equatable, Identifiable, Sendable {
+    public enum Schedule: Codable, Equatable, Sendable {
+        /// 每天几点（从 0 点起的分钟数）；weekdaysOnly 时只在周一到周五。
+        case daily(minutes: Int, weekdaysOnly: Bool)
+        /// 每周星期几（Calendar 的 weekday：1 = 周日 … 7 = 周六）几点。
+        case weekly(weekday: Int, minutes: Int)
+    }
+
+    public var id: UUID
+    public var name: String
+    public var enabled: Bool
+    public var schedule: Schedule
+    /// 会话的工作目录（可以写 `~`）；不存在时运行前自动建。
+    public var directory: String
+    public var agent: AgentKind
+    /// 发给 agent 的第一句话，可以用 `{{date}}` 之类的占位（见 `ScheduledTasks.render`）。
+    public var prompt: String
+    /// 免确认的工具（只对 Claude 有效，传给 `--allowedTools`）；其余工具照常要确认（会话显示等批准、推送到手机）。
+    public var allowedTools: [String]
+    /// 额外的环境变量。
+    public var environment: [String: String]
+    /// 最近一次按时运行的是哪一天（`yyyyMMdd`）。
+    public var lastRun: String?
+
+    public init(id: UUID = UUID(), name: String, enabled: Bool = false, schedule: Schedule, directory: String,
+                agent: AgentKind = .claude, prompt: String, allowedTools: [String] = [], environment: [String: String] = [:],
+                lastRun: String? = nil) {
+        self.id = id
+        self.name = name
+        self.enabled = enabled
+        self.schedule = schedule
+        self.directory = directory
+        self.agent = agent
+        self.prompt = prompt
+        self.allowedTools = allowedTools
+        self.environment = environment
+        self.lastRun = lastRun
+    }
+
+    /// 展开 `~` 后的工作目录。
+    public var expandedDirectory: String { (directory as NSString).expandingTildeInPath }
+}
+
+public enum ScheduledTasks {
+    // MARK: 到点
+
+    static func isWorkday(_ date: Date, calendar: Calendar) -> Bool {
+        let weekday = calendar.component(.weekday, from: date)
+        return weekday != 1 && weekday != 7
+    }
+
+    static func slot(_ day: Date, minutes: Int, calendar: Calendar) -> Date {
+        calendar.startOfDay(for: day).addingTimeInterval(TimeInterval(minutes * 60))
+    }
+
+    /// 现在该替哪一天运行这个任务（nil = 不用），返回那一天的 0 点。
+    /// - 每天：今天到点且还没跑过 → 今天；今天还没到点、上一个该跑的日子错过了（App 没开 / 电脑睡着）→ 补那一天，
+    ///   只往回找 3 天。
+    /// - 每周：最近一个已到点的那天（7 天内）还没跑过 → 它。
+    /// 从没跑过（刚建好 / 刚打开）时不补过去的，等下一次到点。
+    public static func due(_ task: ScheduledTask, now: Date, calendar: Calendar = .current) -> Date? {
+        guard task.enabled else { return nil }
+        let today = calendar.startOfDay(for: now)
+        switch task.schedule {
+        case .daily(let minutes, let weekdaysOnly):
+            let eligible = { (day: Date) in !weekdaysOnly || isWorkday(day, calendar: calendar) }
+            if eligible(today), now >= slot(today, minutes: minutes, calendar: calendar) {
+                return task.lastRun == Activity.dayKey(today, calendar: calendar) ? nil : today
+            }
+            guard let last = task.lastRun else { return nil }
+            for back in 1...3 {
+                guard let day = calendar.date(byAdding: .day, value: -back, to: today), eligible(day) else { continue }
+                return Activity.dayKey(day, calendar: calendar) > last ? day : nil
+            }
+            return nil
+        case .weekly(let weekday, let minutes):
+            for back in 0...6 {
+                guard let day = calendar.date(byAdding: .day, value: -back, to: today),
+                      calendar.component(.weekday, from: day) == weekday else { continue }
+                guard now >= slot(day, minutes: minutes, calendar: calendar) else { return nil }
+                let key = Activity.dayKey(day, calendar: calendar)
+                if task.lastRun == key { return nil }
+                if task.lastRun == nil, back > 0 { return nil }
+                return day
+            }
+            return nil
+        }
+    }
+
+    // MARK: 提示词
+
+    /// 提示词里可以用的占位（都按要运行的那一天算）。
+    public static let placeholders = ["{{date}}", "{{date_label}}", "{{day}}", "{{month}}", "{{week_start}}", "{{prev_workday}}"]
+
+    /// 替换占位：`{{date}}` 2026-10-28、`{{date_label}}` 2026-10-28（周三）、`{{day}}` 20261028、`{{month}}` 2026-10、
+    /// `{{week_start}}` 那一周的周一、`{{prev_workday}}` 上一个工作日。
+    public static func render(_ prompt: String, day: Date, calendar: Calendar = .current) -> String {
+        let iso = { (d: Date) -> String in
+            let c = calendar.dateComponents([.year, .month, .day], from: d)
+            return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
+        }
+        let date = iso(day)
+        let weekday = calendar.component(.weekday, from: day)
+        let weekStart = calendar.date(byAdding: .day, value: -((weekday + 5) % 7), to: day) ?? day
+        var prev = calendar.date(byAdding: .day, value: -1, to: day) ?? day
+        while !isWorkday(prev, calendar: calendar) { prev = calendar.date(byAdding: .day, value: -1, to: prev) ?? prev }
+        return prompt
+            .replacingOccurrences(of: "{{date_label}}", with: Activity.dateLabel(day, calendar: calendar))
+            .replacingOccurrences(of: "{{date}}", with: date)
+            .replacingOccurrences(of: "{{day}}", with: Activity.dayKey(day, calendar: calendar))
+            .replacingOccurrences(of: "{{month}}", with: String(date.prefix(7)))
+            .replacingOccurrences(of: "{{week_start}}", with: iso(weekStart))
+            .replacingOccurrences(of: "{{prev_workday}}", with: iso(prev))
+    }
+
+    /// 补跑过去的日子：在一个会话里按日期从早到晚依次做（每一天的提示词各自替换好日期），做完一天再做下一天。
+    public static func backfillPrompt(_ task: ScheduledTask, days: [Date], calendar: Calendar = .current) -> String {
+        guard days.count > 1, let first = days.first else {
+            return render(task.prompt, day: days.first ?? Date(), calendar: calendar)
+        }
+        let steps = days.enumerated().map { i, day in "\(i + 1). \(render(task.prompt, day: day, calendar: calendar))" }
+        return L("tasks.backfill.intro", days.count, Activity.dateLabel(first, calendar: calendar),
+                 Activity.dateLabel(days.last ?? first, calendar: calendar)) + " " + steps.joined(separator: " ")
+    }
+
+    // MARK: 启动命令
+
+    /// 在会话里执行的命令：`PATH` 里加上 `ccdesk` 所在目录、设好环境变量，再启动 agent（带第一句话；Claude 另带
+    /// `--allowedTools`，放在提示词后面，免得提示词被可变长参数吞掉）。环境变量名不合法的跳过。
+    public static func command(for task: ScheduledTask, prompt: String, binDirectory: String = "$HOME/.cc-desk/bin") -> String? {
+        guard let launcher = AgentAdapters.adapter(for: task.agent) else { return nil }
+        var parts = ["PATH=\"\(binDirectory):$PATH\""]
+        for (key, value) in task.environment.sorted(by: { $0.key < $1.key }) where isEnvironmentName(key) {
+            parts.append("\(key)=\(ShellQuote.quote(value))")
+        }
+        var command = launcher.launchCommand(prompt: prompt)
+        if task.agent == .claude, !task.allowedTools.isEmpty {
+            command += " --allowedTools " + task.allowedTools.map(ShellQuote.quote).joined(separator: " ")
+        }
+        return (parts + [command]).joined(separator: " ")
+    }
+
+    static func isEnvironmentName(_ name: String) -> Bool {
+        guard let first = name.unicodeScalars.first, first == "_" || (first.isASCII && first.properties.isAlphabetic) else {
+            return false
+        }
+        return name.unicodeScalars.allSatisfy { $0 == "_" || ($0.isASCII && ($0.properties.isAlphabetic || ("0"..."9").contains($0))) }
+    }
+
+    // MARK: 模板
+
+    /// 内置模板：不依赖任何别的软件，结果写成当前目录下的 Markdown 文件。新建时复制一份，用户可以随意改。
+    public static var templates: [ScheduledTask] {
+        let tools = ["Bash(ccdesk:*)", "Read(./**)", "Edit(./**)", "Write(./**)"]
+        let base = "~/Documents/CC Desk/"
+        return [
+            ScheduledTask(name: L("tasks.template.daily.name"), schedule: .daily(minutes: 18 * 60 + 30, weekdaysOnly: true),
+                          directory: base + L("tasks.template.daily.folder"), prompt: L("tasks.template.daily.prompt"),
+                          allowedTools: tools),
+            ScheduledTask(name: L("tasks.template.weekly.name"), schedule: .weekly(weekday: 6, minutes: 18 * 60 + 45),
+                          directory: base + L("tasks.template.weekly.folder"), prompt: L("tasks.template.weekly.prompt"),
+                          allowedTools: tools),
+            ScheduledTask(name: L("tasks.template.standup.name"), schedule: .daily(minutes: 9 * 60 + 15, weekdaysOnly: true),
+                          directory: base + L("tasks.template.standup.folder"), prompt: L("tasks.template.standup.prompt"),
+                          allowedTools: tools),
+        ]
+    }
+
+    // MARK: 存储
+
+    public static let defaultStore = URL(fileURLWithPath: NSHomeDirectory())
+        .appendingPathComponent(".cc-desk/scheduled-tasks.json")
+
+    public static func load(from url: URL = defaultStore) -> [ScheduledTask] {
+        guard let data = try? Data(contentsOf: url) else { return [] }
+        return (try? JSONDecoder().decode([ScheduledTask].self, from: data)) ?? []
+    }
+
+    public static func save(_ tasks: [ScheduledTask], to url: URL = defaultStore) throws {
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+        try encoder.encode(tasks).write(to: url, options: .atomic)
+    }
+}

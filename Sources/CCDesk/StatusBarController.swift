@@ -115,6 +115,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         menu.addItem(actionItem(L("statusMenu.showMainWindow"), #selector(showMainWindow),
                                 hotkey: hotkeys.activeHotkey(for: .toggleMainWindow)))
         menu.addItem(actionItem(L("statusMenu.newSession"), #selector(newSession)))
+        menu.addItem(tasksItem())
         let conversation = actionItem(L("menu.conversationMode"), #selector(toggleConversation),
                                       hotkey: hotkeys.activeHotkey(for: .toggleConversation))
         conversation.state = model.conversation.isOn ? .on : .off
@@ -224,6 +225,26 @@ final class StatusBarController: NSObject, NSMenuDelegate {
 
     @objc private func showMainWindow() { actions.showMainWindow() }
     @objc private func newSession() { actions.newSession() }
+    @objc private func runTask(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? UUID else { return }
+        model.scheduler.runNow(id)
+    }
+    @objc private func openTaskSettings() { SettingsOpener.open(.tasks) }
+
+    /// 「定时任务」子菜单：每个任务一项「立即运行」，最后是「管理定时任务…」。
+    private func tasksItem() -> NSMenuItem {
+        let item = NSMenuItem(title: L("statusMenu.tasks"), action: nil, keyEquivalent: "")
+        let submenu = NSMenu()
+        for task in model.scheduler.tasks {
+            let run = actionItem(L("statusMenu.tasks.run", task.name), #selector(runTask(_:)))
+            run.representedObject = task.id
+            submenu.addItem(run)
+        }
+        if !model.scheduler.tasks.isEmpty { submenu.addItem(.separator()) }
+        submenu.addItem(actionItem(L("statusMenu.tasks.manage"), #selector(openTaskSettings)))
+        item.submenu = submenu
+        return item
+    }
     @objc private func toggleConversation() { actions.toggleConversation() }
     @objc private func toggleLaunchAtLogin() { loginItem.toggle() }
 

@@ -119,6 +119,8 @@ final class AppModel: ObservableObject {
     let transcripts = TranscriptIndex()
     /// CC Desk 的对话记录备份（设计 §33）与它的 Claude 部分的索引（只在 `queue` 上使用）。
     let archiver = TranscriptArchiver()
+    /// 定时任务（设计 §38）。
+    let scheduler = TaskScheduler()
     let archivedTranscripts = TranscriptIndex(root: TranscriptArchive.defaultRoot.appendingPathComponent("claude", isDirectory: true))
     /// Codex / pi 会话文件索引；只在 `queue` 上使用。
     let agentIndex = AgentSessionIndex()
@@ -211,6 +213,9 @@ final class AppModel: ObservableObject {
         conversation.host = self
         startCommandHintMonitor()
         archiver.start()
+        ActivityCommand.installShim()
+        scheduler.model = self
+        scheduler.start()
         work.start()
         companion.start()
         startControlServer()

@@ -159,3 +159,15 @@
 "where.background" = "Claude background job (click to attach in a terminal)";
 "source.background" = "Background";
 "group.terminals" = "Terminals";
+
+/* Scheduled task templates and catch-up (design §38) */
+"tasks.backfill.intro" = "Do the following %d tasks in date order (%@ – %@), finishing each before starting the next:";
+"tasks.template.daily.name" = "Daily Work Summary";
+"tasks.template.daily.folder" = "Work Summaries";
+"tasks.template.daily.prompt" = "Run `ccdesk activity --date {{date}}` to see what happened in every agent session on {{date_label}} (your messages and each turn's conclusion, changed files, your git commits, documents produced). Write the day's work summary into `{{month}}.md` in the current folder: one section per day titled `## {{date}}`, newest day on top; if the section exists, replace it whole and leave other days alone. Group by project; each item says what was done and what the outcome was; put unfinished work under \"Follow-ups\" at the end of the section. Never write passwords, tokens or other credentials; if there is no activity that day, write a single line \"No activity\".";
+"tasks.template.weekly.name" = "Weekly Report Draft";
+"tasks.template.weekly.folder" = "Weekly Reports";
+"tasks.template.weekly.prompt" = "Run `ccdesk activity --from {{week_start}} --to {{date}} --brief` to see each day's sessions and commits this week; run `ccdesk activity --date <day>` for a day's details when needed. Write a weekly report draft saved as `weekly-{{date}}.md` in the current folder: done this week, in progress, risks and help needed, next week. Focus on outcomes rather than implementation details; keep it to one screen. Only write the draft; do not submit or send it anywhere, and never write credentials.";
+"tasks.template.standup.name" = "Standup Notes";
+"tasks.template.standup.folder" = "Standups";
+"tasks.template.standup.prompt" = "Run `ccdesk activity --date {{prev_workday}}` to see what was done on the previous workday. Turn it into standup notes: what I did yesterday, what I plan today (inferred from unfinished work), and blockers, at most 3 items each. Save as `standup-{{date}}.md` in the current folder and also print the notes in the session.";
