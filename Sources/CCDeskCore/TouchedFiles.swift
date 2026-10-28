@@ -315,19 +315,47 @@ public struct TouchedFilesLog: Sendable {
     /// 追加一段完整的行（按 \n 分隔；不完整的末行由调用方留到下次）。
     /// isFile：提到的路径是否是存在的普通文件（测试可注入）。
     public mutating func ingest(_ data: Data, isFile: (String) -> Bool = MentionedFiles.isRegularFile) {
-        let markers = TouchedFiles.markers(for: kind)
-        let mentionMarkers = MentionedFiles.markers(for: kind)
+        let markers = TouchedFiles.markers(for: kind).map { [UInt8]($0) }
+        let mentionMarkers = MentionedFiles.markers(for: kind).map { [UInt8]($0) }
         guard !markers.isEmpty || !mentionMarkers.isEmpty else { return }
-        for chunk in data.split(separator: UInt8(ascii: "\n")) {
-            let touches = markers.contains(where: { chunk.range(of: $0) != nil })
-            let mentionsText = mentionMarkers.contains(where: { chunk.range(of: $0) != nil })
-            guard touches || mentionsText,
-                  let obj = try? JSONSerialization.jsonObject(with: Data(chunk)) as? [String: Any] else { continue }
+        // 先在原始字节上挑出要解析的行（memchr 找换行、memmem 找标记），只把这些行拷出来解析 JSON。
+        var picked: [(line: Data, touches: Bool, mentions: Bool)] = []
+        let isClaude = kind == .claude
+        data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+            let bytes = raw.bindMemory(to: UInt8.self)
+            guard let base = bytes.baseAddress else { return }
+            var start = 0
+            while start < bytes.count {
+                let end = memchr(base + start, Int32(UInt8(ascii: "\n")), bytes.count - start)
+                    .map { base.distance(to: $0.assumingMemoryBound(to: UInt8.self)) } ?? bytes.count
+                if end > start {
+                    let line = UnsafeBufferPointer(rebasing: bytes[start..<end])
+                    if !isClaude || Self.claudeLineMatters(line) {
+                        let touches = markers.contains { ByteScan.contains(line, $0) }
+                        let mentions = mentionMarkers.contains { ByteScan.contains(line, $0) }
+                        if touches || mentions { picked.append((Data(line), touches, mentions)) }
+                    }
+                }
+                start = end + 1
+            }
+        }
+        for (chunk, touches, mentionsText) in picked {
+            guard let obj = try? JSONSerialization.jsonObject(with: chunk) as? [String: Any] else { continue }
             let time = Self.timestamp(obj["timestamp"])
             if mentionsText { mentions.ingest(obj: obj, time: time, isFile: isFile) }
             guard touches else { continue }
             for event in TouchedFiles.events(kind: kind, obj: obj, cwd: cwd) { apply(event, at: time) }
         }
+    }
+
+    private static let claudeAssistant = Array(#""type":"assistant""#.utf8)
+    private static let claudeUpdate = Array(#""type":"update""#.utf8)
+
+    /// Claude 记录里只有两种行有用：助手行（写文件的工具调用、提到的文件），和用户行里 `toolUseResult` 为 `update` 的
+    /// 编辑结果（纠正「其实原来就有」）。读文件 / 截图这类工具结果行常常很大（整个文件内容、base64 图片），又碰巧带着
+    /// `"filePath"` / `"type":"text"`，不先跳过就会每行都完整解析一遍 JSON 却什么也用不上。
+    static func claudeLineMatters(_ line: UnsafeBufferPointer<UInt8>) -> Bool {
+        ByteScan.contains(line, claudeAssistant) || ByteScan.contains(line, claudeUpdate)
     }
 
     mutating func apply(_ event: TouchEvent, at time: Date?) {

@@ -6,7 +6,7 @@ import CCDeskCore
 /// 面板显示时每 2 秒、隐藏时每 6 秒看一次文件大小 / 修改时间，变了才读新增部分；隐藏时只为「有新文档」的小圆点服务。
 /// 三个来源：工具写入（`files`）、agent 回复里提到的、选中期间项目目录里生成的（合并后只在两者之一的进 `extraFiles`）；
 /// 项目监视见 `TouchedFilesModel+Watch`。
-/// 只在主线程访问；`tracker` 只在 `queue` 上访问。
+/// 只在主线程访问；`trackers` 只在 `queue` 上访问。
 final class TouchedFilesModel: ObservableObject {
     static let shownKey = "touchedFilesPanelShown"
     static let visibleInterval: TimeInterval = 2
@@ -87,8 +87,10 @@ final class TouchedFilesModel: ObservableObject {
     private(set) var target: Target?
     private var timer: Timer?
     private let queue = DispatchQueue(label: "cc-desk.touched-files", qos: .utility)
-    /// 只在 `queue` 上访问。
-    private var tracker: TouchedFilesTracker?
+    /// 只在 `queue` 上访问。最近读过的几个会话记录各留一个读取器（按文件，最近用过的在后），切回来时接着上次的位置读，
+    /// 不用把整份记录（可能上百 MB）从头再解析一遍。
+    private var trackers: [TouchedFilesTracker] = []
+    static let trackerCacheSize = 6
     private var trackerURL: URL?
     private var locating = false
     private var refreshing = false
@@ -145,7 +147,6 @@ final class TouchedFilesModel: ObservableObject {
         locating = false
         refreshing = false
         phase = next == nil ? .noSession : .locating
-        queue.async { [weak self] in self?.tracker = nil }
         restartWatcher(root: root)
         reschedule()
         refresh(force: true)
@@ -168,6 +169,19 @@ final class TouchedFilesModel: ObservableObject {
     }
 
     /// force：面板刚打开 / 刚切换会话时即使记录没变也重新检查文件是否还在。
+    /// 取（或新建）这份记录的读取器，并把它挪到「最近用过」；超过上限时丢掉最久没用的。只在 `queue` 上调用。
+    private func cachedTracker(url: URL, kind: AgentKind, cwd: String) -> TouchedFilesTracker {
+        let tracker: TouchedFilesTracker
+        if let i = trackers.firstIndex(where: { $0.url == url && $0.log.kind == kind && $0.log.cwd == cwd }) {
+            tracker = trackers.remove(at: i)
+        } else {
+            tracker = TouchedFilesTracker(url: url, kind: kind, cwd: cwd)
+        }
+        trackers.append(tracker)
+        if trackers.count > Self.trackerCacheSize { trackers.removeFirst(trackers.count - Self.trackerCacheSize) }
+        return tracker
+    }
+
     func refresh(force: Bool) {
         guard let target, let model, !refreshing else { return }
         guard let url = trackerURL else {
@@ -191,9 +205,7 @@ final class TouchedFilesModel: ObservableObject {
         let visible = isShown
         queue.async { [weak self] in
             guard let self else { return }
-            let tracker = self.tracker.flatMap { $0.url == url ? $0 : nil }
-                ?? TouchedFilesTracker(url: url, kind: target.kind, cwd: target.cwd)
-            self.tracker = tracker
+            let tracker = self.cachedTracker(url: url, kind: target.kind, cwd: target.cwd)
             let latest = self.latestGeneration
             let changed = tracker.refresh { latest.get() == generation }
             // 面板显示时每次都检查文件是否还在（用户可能删掉了）；隐藏时只在记录变化后重算。
@@ -324,7 +336,7 @@ final class TouchedFilesModel: ObservableObject {
         model.locateTranscript(kind: target.kind, sessionID: sid) { [weak self] url in
             guard let url, let self else { return completion(nil) }
             self.queue.async {
-                let tracker = TouchedFilesTracker(url: url, kind: target.kind, cwd: target.cwd)
+                let tracker = self.cachedTracker(url: url, kind: target.kind, cwd: target.cwd)
                 tracker.refresh()
                 let merged = TouchedFilesMerge.merge(tool: tracker.log.files(), generated: [],
                                                      mentioned: tracker.log.mentions.files())

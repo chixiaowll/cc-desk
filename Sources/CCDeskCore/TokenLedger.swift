@@ -81,6 +81,8 @@ public final class TokenLedger {
         var mtime: Date = .distantPast
         var parser: TokenUsageParser
         var records: [TokenRecord] = []
+        /// records 按 key 去重后（同一 key 取最后一条）的结果；文件读到新内容时才重算，汇总时不再每次重做。
+        var unique: [TokenRecord] = []
     }
 
     public static let window: TimeInterval = 7 * 86400
@@ -117,7 +119,7 @@ public final class TokenLedger {
         var found = false
         for (_, f) in files where f.kind == kind && f.sessionID == sessionID {
             found = true
-            for r in Self.dedupe(f.records, seen: &keys) {
+            for r in Self.dedupe(f.unique, seen: &keys) {
                 summary.usage += r.usage
                 summary.replies += 1
             }
@@ -140,7 +142,7 @@ public final class TokenLedger {
         for path in files.keys.sorted() {
             guard let f = files[path] else { continue }
             let proj = project(f.cwd)
-            for r in Self.dedupe(f.records, seen: &keys) where r.date >= since {
+            for r in Self.dedupe(f.unique, seen: &keys) where r.date >= since {
                 total += r.usage
                 agents[f.kind.displayName, default: .zero] += r.usage
                 projects[proj, default: .zero] += r.usage
@@ -156,18 +158,22 @@ public final class TokenLedger {
 
     // MARK: 内部
 
-    /// 按 key 去重，同一 key 取最后一条（Claude 流式写入时后面的行用量更完整）。
-    private static func dedupe(_ records: [TokenRecord], seen: inout Set<String>) -> [TokenRecord] {
+    /// 文件内按 key 去重，同一 key 取最后一条（Claude 流式写入时后面的行用量更完整）；没有 key 的都保留。
+    static func lastPerKey(_ records: [TokenRecord]) -> [TokenRecord] {
         var lastIndex: [String: Int] = [:]
         for (i, r) in records.enumerated() { if let k = r.key { lastIndex[k] = i } }
-        var out: [TokenRecord] = []
-        for (i, r) in records.enumerated() {
-            guard let k = r.key else { out.append(r); continue }
-            guard lastIndex[k] == i, !seen.contains(k) else { continue }
-            seen.insert(k)
-            out.append(r)
+        return records.enumerated().compactMap { i, r in
+            guard let k = r.key else { return r }
+            return lastIndex[k] == i ? r : nil
         }
-        return out
+    }
+
+    /// 跨文件去重：已经算过的 key（续接会话重放的旧回复）不再算。`unique` 是 `lastPerKey` 的结果。
+    private static func dedupe(_ unique: [TokenRecord], seen: inout Set<String>) -> [TokenRecord] {
+        unique.filter { r in
+            guard let k = r.key else { return true }
+            return seen.insert(k).inserted
+        }
     }
 
     private func update(path: String, kind: AgentKind, sessionID: String, mtime: Date, size: UInt64) {
@@ -179,7 +185,9 @@ public final class TokenLedger {
         if size == f.size, mtime == f.mtime, files[path] != nil { return }
         f.size = size
         f.mtime = mtime
+        let before = f.records.count
         read(&f, path: path, size: size)
+        if f.records.count != before || f.unique.isEmpty { f.unique = Self.lastPerKey(f.records) }
         files[path] = f
     }
 

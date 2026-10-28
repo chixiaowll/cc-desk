@@ -152,6 +152,8 @@ final class DetachedWindow: NSObject, NSWindowDelegate {
                           backing: .buffered, defer: false)
         super.init()
         window.isReleasedWhenClosed = false
+        // 独立窗口由 CC Desk 自己恢复（设计 §20.3），不参与 macOS 的窗口恢复（免得反复截图存盘）。
+        window.isRestorable = false
         window.tabbingMode = .disallowed
         window.identifier = NSUserInterfaceItemIdentifier("detached-\(terminalID.uuidString)")
         window.minSize = NSSize(width: 380, height: 240)

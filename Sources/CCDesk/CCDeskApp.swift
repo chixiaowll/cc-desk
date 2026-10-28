@@ -43,10 +43,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// applicationWillFinishLaunching 时启动 Apple 事件是否带「作为登录项启动」标记。
     private var loginItemEvent = false
     private var desktop: DesktopPresence?
+    private var restorationObserver: NSObjectProtocol?
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         LocalizationProbe.runIfRequested()
         loginItemEvent = LoginLaunchDetector.appleEventSaysLoginItem()
+        disableWindowRestoration()
+    }
+
+    /// 关掉 macOS 自带的窗口恢复：它会在窗口内容变化后反复给窗口截图、压缩存盘（实测终端输出时约占 3.5% CPU），
+    /// 而 CC Desk 自己会恢复工作区与独立窗口（设计 §20.3），主窗口的位置大小另有 `NSWindow Frame main` 记着。
+    private func disableWindowRestoration() {
+        UserDefaults.standard.register(defaults: ["NSQuitAlwaysKeepsWindows": false])
+        // 窗口第一次成为前台窗口时关掉（很少触发）；启动后已有的窗口在 applicationDidFinishLaunching 里统一关。
+        restorationObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { note in
+            (note.object as? NSWindow)?.isRestorable = false
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -68,6 +81,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         TerminalFontShortcuts.install()
         AppearancePreference.stored.apply(pool: model.pool)
         model.start()
+        for window in NSApp.windows { window.isRestorable = false }
         // 上次分离的独立窗口：登录启动时等用户打开主窗口再显示（showMainWindow）。
         if !launchedAtLogin { model.openPendingDetachedWindows() }
         desktop.start()
