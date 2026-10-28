@@ -142,7 +142,7 @@ public enum SidebarBuilder {
             if !parent.isEmpty { titleByRoot[root] = "\(parent)/\(title)" }
         }
 
-        let groups = buckets.map { root, members -> SessionGroup in
+        let built = buckets.map { root, members -> SessionGroup in
             if root == terminalsGroupID {
                 // 终端组：行的 groupTitle 是各自所在的项目名（行里显示它，分得清是哪个目录的终端）。
                 let rows = members.map { s -> SidebarRow in
@@ -160,6 +160,7 @@ public enum SidebarBuilder {
             let branch = members.lazy.compactMap { refs[$0.cwd]?.branch }.first
             return SessionGroup(id: root, title: title, rows: rows, branch: branch)
         }
+        let groups = dropCopySuffixes(built)
 
         return groups.sorted { a, b in
             let ra = a.topRank, rb = b.topRank
@@ -169,6 +170,41 @@ public enum SidebarBuilder {
             if ta != tb { return ta > tb }
             return a.id < b.id
         }
+    }
+
+    /// Claude 把会话转到后台时，若原名还被前台会话占着，会给后台任务起名「原名 (2)」。侧栏里没有别的会话叫「原名」时
+    /// 去掉这个「 (N)」后缀（N ≥ 2）；真有同名会话同时在，或去掉后会和别的行撞名，就保留后缀以便区分。
+    static func dropCopySuffixes(_ groups: [SessionGroup]) -> [SessionGroup] {
+        let rows = groups.flatMap(\.rows)
+        let names = Set(rows.map(\.displayName))
+        let candidates = rows.compactMap { row in copySuffixBase(row.displayName).map { (row.id, $0) } }
+        var baseCounts: [String: Int] = [:]
+        for (_, base) in candidates { baseCounts[base, default: 0] += 1 }
+        var renamed: [String: String] = [:]
+        for (id, base) in candidates where !names.contains(base) && baseCounts[base] == 1 {
+            renamed[id] = base
+        }
+        guard !renamed.isEmpty else { return groups }
+        return groups.map { group in
+            SessionGroup(id: group.id, title: group.title, rows: group.rows.map { row in
+                guard let name = renamed[row.id] else { return row }
+                let tooltip = row.tooltip.hasPrefix(row.displayName)
+                    ? name + row.tooltip.dropFirst(row.displayName.count) : row.tooltip
+                return SidebarRow(session: row.session, displayName: name, groupTitle: row.groupTitle,
+                                  subtitle: row.subtitle, sourceLabel: row.sourceLabel, agentLabel: row.agentLabel,
+                                  model: row.model, tooltip: tooltip, unread: row.unread)
+            }, branch: group.branch)
+        }
+    }
+
+    /// 「名字 (N)」（N ≥ 2）里的「名字」；不是这种形式时为 nil。
+    static func copySuffixBase(_ name: String) -> String? {
+        guard name.hasSuffix(")"), let open = name.range(of: " (", options: .backwards) else { return nil }
+        let digits = name[open.upperBound..<name.index(before: name.endIndex)]
+        guard !digits.isEmpty, digits.allSatisfy(\.isASCII), digits.allSatisfy(\.isNumber),
+              let n = Int(digits), n >= 2 else { return nil }
+        let base = String(name[..<open.lowerBound]).trimmingCharacters(in: .whitespaces)
+        return base.isEmpty ? nil : base
     }
 
     static func rowOrder(_ a: SidebarRow, _ b: SidebarRow) -> Bool {
