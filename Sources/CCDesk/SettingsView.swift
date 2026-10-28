@@ -4,7 +4,7 @@ import CCDeskCore
 
 /// 设置窗口的标签页；当前标签存在 UserDefaults，其他地方（菜单栏菜单等）可以直接打开某一页。
 enum SettingsTab: String, CaseIterable {
-    case general, voice, notifications, integrations, usage
+    case general, voice, notifications, integrations, tasks, usage
     static let defaultsKey = "settingsTab"
 }
 
@@ -41,6 +41,9 @@ struct SettingsView: View {
             SettingsIntegrationsTab(model: model)
                 .tabItem { Label(L("settings.tab.integrations"), systemImage: "puzzlepiece.extension") }
                 .tag(SettingsTab.integrations.rawValue)
+            SettingsTasksTab(scheduler: model.scheduler)
+                .tabItem { Label(L("settings.tab.tasks"), systemImage: "calendar.badge.clock") }
+                .tag(SettingsTab.tasks.rawValue)
             SettingsUsageTab(model: model)
                 .tabItem { Label(L("settings.tab.usage"), systemImage: "chart.bar") }
                 .tag(SettingsTab.usage.rawValue)
