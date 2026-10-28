@@ -109,3 +109,25 @@ final class TerminalsGroupTests: ZhHansTestCase {
         XCTAssertNotNil(groups.first { $0.id == "/w/old" }, "目录缺失的占位仍按原目录")
     }
 }
+
+final class CopySuffixTests: XCTestCase {
+    private func names(_ sessionNames: [String]) -> [String] {
+        let sessions = sessionNames.enumerated().map { i, name in
+            AgentSession(id: "s\(i)", kind: .claude, sessionID: "s\(i)", pid: 1, tty: nil, cwd: "/w/p\(i)", name: name,
+                         nameIsDerived: false, host: .embedded(terminalID: UUID()), status: .idle,
+                         statusChangedAt: Date(timeIntervalSince1970: Double(1000 - i)))
+        }
+        let groups = SidebarBuilder.build(sessions: sessions, project: { ProjectRef(root: $0, branch: nil, cwd: $0) })
+        return groups.flatMap(\.rows).sorted { $0.id < $1.id }.map(\.displayName)
+    }
+
+    func testCopySuffixIsDroppedWhenNothingElseHasTheName() {
+        XCTAssertEqual(names(["周报草稿 (2)", "别的"]), ["周报草稿", "别的"], "Claude 转后台时加的「 (2)」去掉")
+    }
+
+    func testCopySuffixStaysWhenItTellsSessionsApart() {
+        XCTAssertEqual(names(["周报草稿", "周报草稿 (2)"]), ["周报草稿", "周报草稿 (2)"], "真有同名会话时保留")
+        XCTAssertEqual(names(["X (2)", "X (3)"]), ["X (2)", "X (3)"], "去掉后会撞名时保留")
+        XCTAssertEqual(names(["Version (1)", "PR (abc)"]), ["Version (1)", "PR (abc)"], "只认 N ≥ 2 的数字后缀")
+    }
+}
