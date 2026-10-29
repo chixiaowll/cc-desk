@@ -769,6 +769,9 @@
 "tasks.log" = "查看输出";
 "tasks.log.help" = "打开这个任务每次运行的输出记录";
 "tasks.field.backgroundNote" = "Claude 的任务在后台运行（claude -p）：不开会话，不会停下来等你确认（包括第一次进文件夹时的信任确认），免确认列表以外的操作自动拒绝。结果和要你处理的事进收件箱，每次的输出可以在任务列表里「查看输出」。到点时上一次还没跑完就跳过这一次。";
+"tasks.field.model" = "模型";
+"tasks.field.model.default" = "跟 Claude 的设置";
+"tasks.field.modelNote" = "每几分钟跑一次的巡检选 Sonnet 或 Haiku 能省很多额度；要深入排查、写长文的任务再用 Opus。";
 "tasks.error.timeout" = "运行超过 %d 分钟，已停止";
 "tasks.error.run" = "运行出错（退出码 %d）：%@";
 "tasks.runNow" = "立即运行";

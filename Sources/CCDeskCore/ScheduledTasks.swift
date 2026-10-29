@@ -22,8 +22,11 @@ public struct ScheduledTask: Codable, Equatable, Identifiable, Sendable {
     public var agent: AgentKind
     /// 发给 agent 的第一句话，可以用 `{{date}}` 之类的占位（见 `ScheduledTasks.render`）。
     public var prompt: String
-    /// 免确认的工具（只对 Claude 有效，传给 `--allowedTools`）；其余工具照常要确认（会话显示等批准、推送到手机）。
+    /// 免确认的工具（只对 Claude 有效，传给 `--settings` 的 `permissions.allow`）；其余工具后台运行时自动拒绝。
     public var allowedTools: [String]
+    /// 用哪个模型（只对 Claude：`opus` / `sonnet` / `haiku` 或完整模型名，传给 `--model`）；nil 跟 Claude 自己的设置。
+    /// 每几分钟跑一次的巡检用便宜的模型能省很多额度。
+    public var model: String?
     /// 额外的环境变量。
     public var environment: [String: String]
     /// 最近一次按时运行的是哪一天（`yyyyMMdd`；按间隔的任务是那一个时段 `yyyyMMddHHmm`）。
@@ -35,7 +38,8 @@ public struct ScheduledTask: Codable, Equatable, Identifiable, Sendable {
 
     public init(id: UUID = UUID(), name: String, enabled: Bool = false, schedule: Schedule, directory: String,
                 agent: AgentKind = .claude, prompt: String, allowedTools: [String] = [], environment: [String: String] = [:],
-                lastRun: String? = nil, reuseSession: Bool? = nil, session: String? = nil) {
+                lastRun: String? = nil, reuseSession: Bool? = nil, session: String? = nil, model: String? = nil) {
+        self.model = model
         self.id = id
         self.name = name
         self.enabled = enabled
@@ -178,10 +182,16 @@ public enum ScheduledTasks {
             parts.append("\(key)=\(ShellQuote.quote(value))")
         }
         var command = launcher.launchCommand(prompt: prompt)
+        if task.agent == .claude, let model = modelName(task) { command += " --model " + ShellQuote.quote(model) }
         if task.agent == .claude, let settings = permissionSettings(task.allowedTools) {
             command += " --settings " + ShellQuote.quote(settings)
         }
         return (parts + [command]).joined(separator: " ")
+    }
+
+    static func modelName(_ task: ScheduledTask) -> String? {
+        guard let model = task.model?.trimmingCharacters(in: .whitespaces), !model.isEmpty else { return nil }
+        return model
     }
 
     /// 免确认的工具写成 Claude 的设置 JSON（`permissions.allow`）。不用 `--allowedTools`：它按空格拆分，
@@ -225,6 +235,7 @@ public enum ScheduledTasks {
         case .resume(let id): args += ["--resume", id]
         }
         args += ["--output-format", "json", "--permission-prompts", "none"]
+        if let model = modelName(task) { args += ["--model", model] }
         if let settings = permissionSettings(task.allowedTools) { args += ["--settings", settings] }
         return args
     }

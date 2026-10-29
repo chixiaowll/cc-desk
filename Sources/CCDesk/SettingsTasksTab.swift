@@ -176,6 +176,20 @@ private struct TaskEditor: View {
                     Picker(L("tasks.field.agent"), selection: $task.agent) {
                         ForEach(AgentKind.launchable, id: \.self) { Text($0.displayName).tag($0) }
                     }
+                    if task.agent == .claude {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Picker(L("tasks.field.model"), selection: $task.model) {
+                                Text(L("tasks.field.model.default")).tag(String?.none)
+                                Text("Opus").tag(String?.some("opus"))
+                                Text("Sonnet").tag(String?.some("sonnet"))
+                                Text("Haiku").tag(String?.some("haiku"))
+                                if let custom = task.model, !["opus", "sonnet", "haiku"].contains(custom) {
+                                    Text(custom).tag(String?.some(custom))
+                                }
+                            }
+                            SettingsNote(text: L("tasks.field.modelNote"))
+                        }
+                    }
                     HStack {
                         TextField(L("tasks.field.directory"), text: $task.directory)
                         Button(L("tasks.field.choose")) { chooseDirectory() }
