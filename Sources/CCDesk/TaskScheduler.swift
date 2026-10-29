@@ -16,6 +16,12 @@ final class TaskScheduler: ObservableObject {
     private var timer: Timer?
     /// 新开的会话（终端 id）→ 哪个任务、何时开的：它第一次做完一轮时往收件箱写一条。
     private var launched: [String: (task: UUID, at: Date)] = [:]
+    /// 新开、还没开始干活的会话（终端 id → 任务、何时开的）：太久没动多半卡在要你确认的地方（第一次进这个文件夹
+    /// 要确认信任、要登录、要更新…），往收件箱写一条让你去看。
+    private var starting: [UUID: (task: UUID, at: Date)] = [:]
+    /// 已经写了「没开始」的会话 → 那一条的 id：之后它开始干活了（你处理好了），那一条自动标成已处理。
+    private var stalled: [UUID: String] = [:]
+    static let startTimeout: TimeInterval = 60
 
     init(store: URL = ScheduledTasks.defaultStore) {
         self.store = store
@@ -111,11 +117,12 @@ final class TaskScheduler: ObservableObject {
             return fail(task, L("tasks.error.agent", task.agent.displayName))
         }
         if task.reusesSession, let id = task.session.flatMap(UUID.init(uuidString:)), let terminal = model.pool.terminal(id),
-           let row = model.row(forTerminal: id), row.session.kind == task.agent, row.session.status != .ended {
-            // 还在的会话：空闲就发进去，忙（在做上一轮 / 等批准）就跳过这一次。状态不明（可能已经回到 shell）也跳过，
-            // 免得把提示词当命令敲进 shell。
-            guard row.session.status == .idle else {
-                AssistantDiag.log("tasks: \"\(task.name)\" skipped (\(reason)): session is \(row.session.status)")
+           model.row(forTerminal: id)?.session.status != .ended {
+            // 还在的会话：空闲就发进去；忙（在做上一轮 / 等批准）、还没认出来（刚开、卡在信任文件夹之类的确认上）、
+            // 状态不明都跳过这一次，不另开新会话，也不把提示词敲进不知道是什么的界面。agent 退出了才另开。
+            guard let row = model.row(forTerminal: id), row.session.kind == task.agent, row.session.status == .idle else {
+                let status = model.row(forTerminal: id).map { "\($0.session.status)" } ?? "not recognised yet"
+                AssistantDiag.log("tasks: \"\(task.name)\" skipped (\(reason)): session is \(status)")
                 return
             }
             terminal.send(text: Self.singleLine(prompt), submit: true)
@@ -129,6 +136,7 @@ final class TaskScheduler: ObservableObject {
             return fail(task, L("tasks.error.launch", task.agent.displayName))
         }
         if task.reusesSession { setSession(task.id, terminal) } else { launched[terminal.uuidString] = (task.id, Date()) }
+        starting[terminal] = (task.id, Date())
         lastLaunch[task.id] = Date()
         lastError[task.id] = nil
         AssistantDiag.log("tasks: launched \"\(task.name)\" (\(reason)) agent=\(task.agent.rawValue)")
@@ -145,10 +153,44 @@ final class TaskScheduler: ObservableObject {
                                    status: .needsYou, title: L("tasks.notify.failed", task.name), body: message))
     }
 
+    // MARK: 启动后卡住
+
+    /// 新开的会话开始干活（工作中 / 等批准）就不管了；超过 `startTimeout` 还没开始，写一条「需要你」，可以转到会话。
+    private func checkStarts() {
+        guard !starting.isEmpty || !stalled.isEmpty, let model else { return }
+        for (terminal, id) in stalled {
+            let row = model.row(forTerminal: terminal)
+            guard row == nil || row?.session.status.isActive == true else { continue }
+            stalled[terminal] = nil
+            if row != nil, let item = model.inbox.items.first(where: { $0.id == id }), item.status == .needsYou {
+                model.inbox.setStatus(item, .done)
+            }
+        }
+        for (terminal, entry) in starting {
+            guard let row = model.row(forTerminal: terminal), row.session.status != .ended else {
+                starting[terminal] = nil
+                continue
+            }
+            if row.session.status.isActive {
+                starting[terminal] = nil
+            } else if Date().timeIntervalSince(entry.at) > Self.startTimeout {
+                starting[terminal] = nil
+                guard let task = tasks.first(where: { $0.id == entry.task }) else { continue }
+                AssistantDiag.log("tasks: \"\(task.name)\" has not started after \(Int(Self.startTimeout))s")
+                let id = "task:\(task.id.uuidString):stalled:\(Int(entry.at.timeIntervalSince1970))"
+                model.inbox.add(InboxItem(id: id, source: L("tasks.inbox.source"), status: .needsYou,
+                                          title: L("tasks.stalled.title", task.name), body: L("tasks.stalled.body"),
+                                          terminalID: terminal.uuidString))
+                stalled[terminal] = id
+            }
+        }
+    }
+
     // MARK: 做完一轮
 
     /// 状态事件（轮询后调用）：新开会话的任务第一次做完一轮时，往收件箱写一条（附它最后说的话）。
     func observe(events: [StatusEvent], rows: [SidebarRow]) {
+        checkStarts()
         guard !launched.isEmpty, let model else { return }
         for event in events where event.kind == .finished {
             guard let row = rows.first(where: { $0.id == event.sessionKey }),

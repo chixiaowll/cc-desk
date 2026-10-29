@@ -84,11 +84,21 @@ final class ScheduledTasksTests: XCTestCase {
         var t = ScheduledTask(name: "t", schedule: weekdays630, directory: "/w", agent: .claude, prompt: "p",
                               allowedTools: ["Bash(ccdesk:*)", "Edit(./**)"], environment: ["SOURCE": "cc desk", "bad name": "x"])
         let command = ScheduledTasks.command(for: t, prompt: "整理今天", binDirectory: "/b")
-        XCTAssertEqual(command, #"PATH="/b:$PATH" CC_DESK_TASK='t' SOURCE='cc desk' claude '整理今天' --allowedTools 'Bash(ccdesk:*)' 'Edit(./**)'"#,
-                       "提示词在 --allowedTools 前面；不合法的环境变量名跳过")
+        XCTAssertEqual(command, #"PATH="/b:$PATH" CC_DESK_TASK='t' SOURCE='cc desk' claude '整理今天' --settings '{"permissions":{"allow":["Bash(ccdesk:*)","Edit(./**)"]}}'"#,
+                       "提示词在 --settings 前面；不合法的环境变量名跳过")
         t.agent = .codex
         XCTAssertEqual(ScheduledTasks.command(for: t, prompt: "x", binDirectory: "/b"),
                        #"PATH="/b:$PATH" CC_DESK_TASK='t' SOURCE='cc desk' codex 'x'"#, "免确认的工具只对 Claude")
+    }
+
+    func testAllowedToolsKeepTheirSpacesAndWriteRulesBecomeEdit() throws {
+        let json = try XCTUnwrap(ScheduledTasks.permissionSettings(["Bash(git log:*)", "Write(./**)", "Edit(./**)", " ", "it's"]))
+        let parsed = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: [String: [String]]]
+        XCTAssertEqual(parsed?["permissions"]?["allow"], ["Bash(git log:*)", "Edit(./**)", "it's"], "带空格的规则整条保留；Write 换成 Edit 并去重")
+        XCTAssertNil(ScheduledTasks.permissionSettings([]))
+        let t = ScheduledTask(name: "t", schedule: weekdays630, directory: "/w", agent: .claude, prompt: "p", allowedTools: ["it's"])
+        XCTAssertEqual(ScheduledTasks.command(for: t, prompt: "p", binDirectory: "/b"),
+                       #"PATH="/b:$PATH" CC_DESK_TASK='t' claude 'p' --settings '{"permissions":{"allow":["it'\''s"]}}'"#)
     }
 
     func testTasksSurviveSavingAndLoading() throws {

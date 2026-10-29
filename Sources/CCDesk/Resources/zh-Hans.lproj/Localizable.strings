@@ -853,6 +853,8 @@
 "inbox.notify.needsYou" = "%@：需要你决定";
 "tasks.inbox.source" = "定时任务";
 "tasks.inbox.finished" = "定时任务「%@」做完了";
+"tasks.stalled.title" = "定时任务「%@」开了会话但一直没开始";
+"tasks.stalled.body" = "新开的会话 1 分钟了还没开始干活，多半在等你确认。常见的是第一次进这个文件夹，Claude 问是否信任它：选「Yes, I trust this folder」，以后不会再问。也可能是要登录或更新。点「转到会话」看看，处理完后点「标记已处理」。";
 "tasks.repeat.interval" = "按间隔";
 "tasks.field.every" = "每 %d 分钟";
 "tasks.field.from" = "从";
