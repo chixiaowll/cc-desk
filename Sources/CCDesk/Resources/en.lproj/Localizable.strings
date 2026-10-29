@@ -830,6 +830,17 @@
 "inbox.source" = "Source";
 "inbox.source.all" = "All Sources";
 "inbox.via" = "via %@";
+"inbox.chat.title" = "Conversation";
+"inbox.chat.you" = "You";
+"inbox.chat.error" = "Didn't finish";
+"inbox.chat.placeholder" = "Tell it: make it shorter, more polite, check the logs after 10:00, why this answer…";
+"inbox.chat.send" = "Send";
+"inbox.chat.thinking" = "%@ is working on it…";
+"inbox.chat.queued" = "%@ is still in the middle of a run; it will get to this right after…";
+"inbox.chat.approved" = "Approved reply:\n%@";
+"inbox.chat.failed" = "Didn't finish: %@";
+"inbox.chat.empty" = "(Done, nothing to add)";
+"inbox.chat.notify" = "%@ answered you";
 "inbox.empty" = "Nothing here yet";
 "inbox.empty.attention" = "Nothing needs you";
 "inbox.placeholder" = "Select an item to see details";
@@ -846,8 +857,6 @@
 "inbox.action.approve" = "Approve and Reply";
 "inbox.action.sendEdited" = "Reply with This";
 "inbox.action.noReply" = "Don't Reply";
-"inbox.action.instruct" = "Send";
-"inbox.instruction.placeholder" = "An instruction, e.g. check the logs after 10:00 again";
 "inbox.action.open" = "Open Original";
 "inbox.action.goToSession" = "Go to Session";
 "inbox.action.markDone" = "Mark as Handled";

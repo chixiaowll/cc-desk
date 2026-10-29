@@ -2,8 +2,9 @@ import AppKit
 import CCDeskCore
 
 /// Claude 的定时任务在后台跑（设计 §38）：`claude -p`，不开交互式会话，不会卡在信任文件夹、等批准之类的确认上。
-/// 同一个任务同时只跑一个：到点时还在跑就跳过这一轮；你在收件箱里的回复 / 指示排队，等它跑完接着那个会话做。
-/// 每次的结果追加到 `~/.cc-desk/task-logs/<任务 id>.log`；出错（含超时）往收件箱写一条「需要你」。
+/// 同一个任务同时只跑一轮：到点时上一轮还在跑就跳过。你在收件箱里对某一条说的话（批准的回复、要它改草稿、问它问题）
+/// 接着排查那一条的会话做（`--resume`），不用等别的轮次；只有那个会话正在跑时排在它后面。它的回答回到收件箱的对话里。
+/// 每次的结果追加到 `~/.cc-desk/task-logs/<任务 id>.log`；一轮出错（含超时）往收件箱写一条「需要你」。
 extension TaskScheduler {
     struct BackgroundJob {
         var prompt: String
@@ -11,8 +12,12 @@ extension TaskScheduler {
         var reason: String
         /// 做完往收件箱写一条「做完了」（附最后的回答）；按间隔的任务不写，免得每几分钟一条。
         var reportsResult: Bool
-        /// 任务正在跑时排队（你的回复）；否则跳过（到点的一轮）。
-        var queuesWhenBusy: Bool
+        /// 你在收件箱里对这一条说的话（nil 是一轮）：跑完把回答交回这一条的对话。
+        var itemID: String?
+    }
+
+    enum HandOff {
+        case started, queued
     }
 
     struct BackgroundOutcome {
@@ -34,7 +39,7 @@ extension TaskScheduler {
         var interval = false
         if case .interval = task.schedule { interval = true }
         runInBackground(task, BackgroundJob(prompt: prompt, session: .new(UUID().uuidString), reason: reason,
-                                            reportsResult: !interval, queuesWhenBusy: false))
+                                            reportsResult: !interval, itemID: nil))
     }
 
     /// 这一条是后台任务写的、能把你的处理交给它。
@@ -42,14 +47,14 @@ extension TaskScheduler {
         backgroundTask(for: item) != nil
     }
 
-    /// 把你的回复 / 指示交给写这一条的后台任务：接着那一轮的会话做（找不到那个会话就新开一个）。
-    @discardableResult
-    func handOff(_ item: InboxItem, message: String) -> Bool {
-        guard let task = backgroundTask(for: item) else { return false }
+    /// 把你对这一条说的话交给写它的后台任务：接着排查它的那个会话做（找不到那个会话就新开一个）。nil：不是后台任务写的。
+    func handOff(_ item: InboxItem, message: String) -> HandOff? {
+        guard let task = backgroundTask(for: item) else { return nil }
         let session: ScheduledTasks.BackgroundSession = item.sessionID.map { .resume($0) } ?? .new(UUID().uuidString)
+        let busy = activeSessions.contains(session.id)
         runInBackground(task, BackgroundJob(prompt: message, session: session, reason: "inbox \(item.id)",
-                                            reportsResult: false, queuesWhenBusy: true))
-        return true
+                                            reportsResult: false, itemID: item.id))
+        return busy ? .queued : .started
     }
 
     private func backgroundTask(for item: InboxItem) -> ScheduledTask? {
@@ -59,18 +64,20 @@ extension TaskScheduler {
     }
 
     func runInBackground(_ task: ScheduledTask, _ job: BackgroundJob) {
-        guard running[task.id] == nil else {
-            if job.queuesWhenBusy {
-                pending[task.id, default: []].append(job)
-                AssistantDiag.log("tasks: \"\(task.name)\" busy, queued (\(job.reason))")
-            } else {
+        if job.itemID == nil {
+            guard running[task.id] == nil else {
                 AssistantDiag.log("tasks: \"\(task.name)\" skipped (\(job.reason)): still running")
+                return
             }
+            running[task.id] = Date()
+            lastLaunch[task.id] = Date()
+            lastError[task.id] = nil
+        } else if activeSessions.contains(job.session.id) {
+            pending[job.session.id, default: []].append(job)
+            AssistantDiag.log("tasks: \"\(task.name)\" session busy, queued (\(job.reason))")
             return
         }
-        running[task.id] = Date()
-        lastLaunch[task.id] = Date()
-        lastError[task.id] = nil
+        activeSessions.insert(job.session.id)
         AssistantDiag.log("tasks: running \"\(task.name)\" in the background (\(job.reason)) session=\(job.session.id)")
         let directory = URL(fileURLWithPath: task.expandedDirectory, isDirectory: true)
         let base = ProcessInfo.processInfo.environment
@@ -115,15 +122,18 @@ extension TaskScheduler {
     }
 
     private func finished(_ task: ScheduledTask, _ job: BackgroundJob, _ outcome: BackgroundOutcome) {
-        running[task.id] = nil
+        activeSessions.remove(job.session.id)
+        if job.itemID == nil { running[task.id] = nil }
         let result = ScheduledTasks.BackgroundResult.parse(outcome.output)
         Self.appendLog(task, job, outcome, result)
         let failed = outcome.failure != nil || outcome.status != 0 || result?.isError == true
         AssistantDiag.log("tasks: \"\(task.name)\" finished in \(Int(outcome.duration))s status=\(outcome.status.map(String.init) ?? "-") error=\(failed)")
-        if failed {
-            let detail = outcome.failure
-                ?? (result?.text).flatMap { $0.isEmpty ? nil : $0 }
-                ?? String(outcome.errors.suffix(1500)).trimmingCharacters(in: .whitespacesAndNewlines)
+        let detail = outcome.failure
+            ?? (result?.text).flatMap { $0.isEmpty ? nil : $0 }
+            ?? String(outcome.errors.suffix(1500)).trimmingCharacters(in: .whitespacesAndNewlines)
+        if let itemID = job.itemID {
+            model?.inbox.agentReplied(itemID, text: failed ? detail : (result?.text ?? ""), failed: failed)
+        } else if failed {
             fail(task, L("tasks.error.run", outcome.status.map { Int($0) } ?? -1, detail))
         } else {
             lastResult[task.id] = result?.text.map(Self.firstLine)
@@ -134,9 +144,9 @@ extension TaskScheduler {
                                            sessionID: result?.sessionID ?? outcome.session))
             }
         }
-        if var queue = pending[task.id], !queue.isEmpty {
+        if var queue = pending[job.session.id], !queue.isEmpty {
             let next = queue.removeFirst()
-            pending[task.id] = queue.isEmpty ? nil : queue
+            pending[job.session.id] = queue.isEmpty ? nil : queue
             if let current = tasks.first(where: { $0.id == task.id }) { runInBackground(current, next) }
         }
     }
