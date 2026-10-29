@@ -199,6 +199,88 @@ public enum ScheduledTasks {
         return String(decoding: data, as: UTF8.self)
     }
 
+    // MARK: 后台运行（Claude）
+
+    /// Claude 的任务在后台用 `claude -p` 跑（无人值守模式）：不开交互式会话，不会卡在「信任这个文件夹吗」之类的确认上；
+    /// 免确认列表以外要确认的操作自动拒绝（`--permission-prompts none`），不会停下来等人。其他 agent 仍开会话跑。
+    public static func runsInBackground(_ task: ScheduledTask) -> Bool { task.agent == .claude }
+
+    /// 后台这一次是开新会话（指定 id，写收件箱时带上，之后可以接着做），还是接着某个会话做（`--resume`）。
+    public enum BackgroundSession: Equatable, Sendable {
+        case new(String)
+        case resume(String)
+
+        public var id: String {
+            switch self {
+            case .new(let id), .resume(let id): return id
+            }
+        }
+    }
+
+    /// `claude` 的参数：提示词、会话、JSON 输出（拿最后的回答和会话 id）、不等人确认、免确认的工具。
+    public static func backgroundArguments(for task: ScheduledTask, prompt: String, session: BackgroundSession) -> [String] {
+        var args = ["-p", prompt]
+        switch session {
+        case .new(let id): args += ["--session-id", id]
+        case .resume(let id): args += ["--resume", id]
+        }
+        args += ["--output-format", "json", "--permission-prompts", "none"]
+        if let settings = permissionSettings(task.allowedTools) { args += ["--settings", settings] }
+        return args
+    }
+
+    /// 后台运行的环境变量：在 App 的环境上，PATH 换成登录 shell 的（前面加上 `ccdesk` 所在目录），再加任务名、任务 id、
+    /// 会话 id（`ccdesk inbox add` 自动带上，之后能接着这个会话处理你的回复）和任务自己的环境变量。去掉终端 id（不在终端里）。
+    public static func backgroundEnvironment(for task: ScheduledTask, sessionID: String, base: [String: String],
+                                             binDirectory: String, searchPath: String?) -> [String: String] {
+        var env = base
+        env["CC_DESK_TERMINAL_ID"] = nil
+        let path = searchPath ?? base["PATH"] ?? "/usr/bin:/bin:/usr/sbin:/sbin"
+        env["PATH"] = binDirectory + ":" + path
+        for (key, value) in task.environment where isEnvironmentName(key) { env[key] = value }
+        env["CC_DESK_TASK"] = task.name
+        env["CC_DESK_TASK_ID"] = task.id.uuidString
+        env["CC_DESK_SESSION_ID"] = sessionID
+        return env
+    }
+
+    /// `claude -p --output-format json` 的结果：最后的回答、会话 id、是否出错。
+    public struct BackgroundResult: Equatable, Sendable {
+        public var text: String?
+        public var sessionID: String?
+        public var isError: Bool
+
+        /// 解析输出（可能前面混了别的行，取最后一个能解析的 JSON 对象）；不是 JSON 时 nil。
+        public static func parse(_ output: String) -> BackgroundResult? {
+            for line in output.split(whereSeparator: \.isNewline).reversed() {
+                guard line.first == "{", let data = line.data(using: .utf8),
+                      let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
+                return BackgroundResult(text: object["result"] as? String, sessionID: object["session_id"] as? String,
+                                        isError: (object["is_error"] as? Bool) ?? false)
+            }
+            return nil
+        }
+    }
+
+    /// 「免确认的工具」输入框的内容拆成一条条规则：空格、逗号、换行分隔，括号里的不拆（`Bash(git log:*)` 是一条）。
+    public static func toolList(from text: String) -> [String] {
+        var rules: [String] = []
+        var current = ""
+        var depth = 0
+        for ch in text {
+            if ch == "(" { depth += 1 }
+            if ch == ")" { depth = max(0, depth - 1) }
+            if depth == 0, ch == " " || ch == "," || ch == "\n" || ch == "\t" {
+                if !current.isEmpty { rules.append(current) }
+                current = ""
+            } else {
+                current.append(ch)
+            }
+        }
+        if !current.isEmpty { rules.append(current) }
+        return rules
+    }
+
     static func isEnvironmentName(_ name: String) -> Bool {
         guard let first = name.unicodeScalars.first, first == "_" || (first.isASCII && first.properties.isAlphabetic) else {
             return false

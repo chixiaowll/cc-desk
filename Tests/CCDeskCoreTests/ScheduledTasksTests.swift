@@ -101,6 +101,48 @@ final class ScheduledTasksTests: XCTestCase {
                        #"PATH="/b:$PATH" CC_DESK_TASK='t' claude 'p' --settings '{"permissions":{"allow":["it'\''s"]}}'"#)
     }
 
+    func testBackgroundRunsUsePrintModeWithoutPromptsAndKeepTheSession() {
+        let t = ScheduledTask(name: "Slack", schedule: weekdays630, directory: "/w", agent: .claude, prompt: "p",
+                              allowedTools: ["Bash(git log:*)", "Write(./**)"], environment: ["SOURCE": "x", "bad name": "y"])
+        XCTAssertEqual(ScheduledTasks.backgroundArguments(for: t, prompt: "看看", session: .new("S1")),
+                       ["-p", "看看", "--session-id", "S1", "--output-format", "json", "--permission-prompts", "none",
+                        "--settings", #"{"permissions":{"allow":["Bash(git log:*)","Edit(./**)"]}}"#])
+        XCTAssertEqual(Array(ScheduledTasks.backgroundArguments(for: t, prompt: "回复", session: .resume("S1")).prefix(4)),
+                       ["-p", "回复", "--resume", "S1"])
+        XCTAssertTrue(ScheduledTasks.runsInBackground(t))
+
+        let env = ScheduledTasks.backgroundEnvironment(for: t, sessionID: "S1", base: ["HOME": "/h", "PATH": "/usr/bin",
+                                                                                      "CC_DESK_TERMINAL_ID": "T"],
+                                                       binDirectory: "/b", searchPath: "/opt/bin:/usr/bin")
+        XCTAssertEqual(env["PATH"], "/b:/opt/bin:/usr/bin", "登录 shell 的 PATH，前面加 ccdesk 所在目录")
+        XCTAssertEqual(env["CC_DESK_TASK"], "Slack")
+        XCTAssertEqual(env["CC_DESK_TASK_ID"], t.id.uuidString)
+        XCTAssertEqual(env["CC_DESK_SESSION_ID"], "S1")
+        XCTAssertEqual(env["SOURCE"], "x")
+        XCTAssertNil(env["bad name"])
+        XCTAssertNil(env["CC_DESK_TERMINAL_ID"], "不在终端里")
+        XCTAssertEqual(env["HOME"], "/h")
+        XCTAssertEqual(ScheduledTasks.backgroundEnvironment(for: t, sessionID: "S", base: ["PATH": "/usr/bin"], binDirectory: "/b",
+                                                            searchPath: nil)["PATH"], "/b:/usr/bin")
+    }
+
+    func testBackgroundResultIsTheLastJSONLine() {
+        let output = """
+        some warning
+        {"type":"result","subtype":"success","is_error":false,"result":"没有新消息","session_id":"S1","num_turns":3}
+        """
+        XCTAssertEqual(ScheduledTasks.BackgroundResult.parse(output),
+                       ScheduledTasks.BackgroundResult(text: "没有新消息", sessionID: "S1", isError: false))
+        XCTAssertEqual(ScheduledTasks.BackgroundResult.parse(#"{"is_error":true,"result":"API Error"}"#)?.isError, true)
+        XCTAssertNil(ScheduledTasks.BackgroundResult.parse("not json"))
+    }
+
+    func testToolListKeepsSpacesInsideParentheses() {
+        XCTAssertEqual(ScheduledTasks.toolList(from: "Bash(git log:*) Read(./**),Grep\nmcp__x__y  Bash(a (b) c)"),
+                       ["Bash(git log:*)", "Read(./**)", "Grep", "mcp__x__y", "Bash(a (b) c)"])
+        XCTAssertEqual(ScheduledTasks.toolList(from: "  "), [])
+    }
+
     func testTasksSurviveSavingAndLoading() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("tasks-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: url) }

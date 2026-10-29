@@ -1,15 +1,22 @@
 import Foundation
 import CCDeskCore
 
-/// 定时任务（设计 §38）：每分钟看一次哪个任务到点了，到点就在它的目录新开一个 agent 会话、发出提示词（不选中、不抢焦点，
-/// 像助手派出的任务一样出现在侧栏；完成 / 等批准时照常通知和推送）。复用会话的任务把提示词发进同一个会话（它空闲时；
-/// 忙就跳过这一次）。也能立即运行、补跑过去的日子。新开会话的任务做完一轮、或没能启动时，往收件箱写一条。只在主线程使用。
+/// 定时任务（设计 §38）：每分钟看一次哪个任务到点了。Claude 的任务在后台用 `claude -p` 跑（见 TaskScheduler+Background，
+/// 无人值守、不会停下来等确认）；其他 agent 在它的目录新开一个会话、发出提示词（不选中、不抢焦点；复用会话的把提示词
+/// 发进同一个会话，它空闲时；忙就跳过这一次）。也能立即运行、补跑过去的日子。做完一轮、或没能启动时，往收件箱写一条。
+/// 只在主线程使用。
 final class TaskScheduler: ObservableObject {
     @Published private(set) var tasks: [ScheduledTask] = []
     /// 各任务最近一次开出会话的时间（本次运行期间）。
-    @Published private(set) var lastLaunch: [UUID: Date] = [:]
+    @Published var lastLaunch: [UUID: Date] = [:]
     /// 最近一次没能启动的原因（目录建不了、agent 没装…）。
-    @Published private(set) var lastError: [UUID: String] = [:]
+    @Published var lastError: [UUID: String] = [:]
+    /// 后台运行的任务最近一次的回答（第一行）。
+    @Published var lastResult: [UUID: String] = [:]
+    /// 正在后台跑的任务 → 开始时间（同一个任务同时只跑一个）。
+    @Published var running: [UUID: Date] = [:]
+    /// 等前一次跑完再跑的（你在收件箱里的回复 / 指示）。
+    var pending: [UUID: [BackgroundJob]] = [:]
 
     weak var model: AppModel?
     private let store: URL
@@ -74,6 +81,7 @@ final class TaskScheduler: ObservableObject {
         tasks.removeAll { $0.id == id }
         lastLaunch[id] = nil
         lastError[id] = nil
+        lastResult[id] = nil
         persist()
     }
 
@@ -116,6 +124,7 @@ final class TaskScheduler: ObservableObject {
         guard model.availability(of: task.agent) != .notInstalled else {
             return fail(task, L("tasks.error.agent", task.agent.displayName))
         }
+        if ScheduledTasks.runsInBackground(task) { return runRound(task, prompt: prompt, reason: reason) }
         if task.reusesSession, let id = task.session.flatMap(UUID.init(uuidString:)), let terminal = model.pool.terminal(id),
            model.row(forTerminal: id)?.session.status != .ended {
             // 还在的会话：空闲就发进去；忙（在做上一轮 / 等批准）、还没认出来（刚开、卡在信任文件夹之类的确认上）、
@@ -146,7 +155,7 @@ final class TaskScheduler: ObservableObject {
         text.components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespaces)
     }
 
-    private func fail(_ task: ScheduledTask, _ message: String) {
+    func fail(_ task: ScheduledTask, _ message: String) {
         lastError[task.id] = message
         AssistantDiag.log("tasks: \"\(task.name)\" not launched: \(message)")
         model?.inbox.add(InboxItem(id: "task:\(task.id.uuidString):\(Activity.dayKey(Date()))", source: L("tasks.inbox.source"),

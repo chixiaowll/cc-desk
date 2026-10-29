@@ -3,7 +3,8 @@ import SwiftUI
 import CCDeskCore
 
 /// 收件箱（设计 §39）：每 2 秒看一次数据库里有没有新变化（只读 seq 更大的）；新的「待审批 / 需要你决定」弹通知并推送到
-/// 手机。你的处理（批准回复、改过再回复、指示）转交给写入那一条的会话，由它去真正回复；「不回复 / 标记已处理」只改本地状态。
+/// 手机。你的处理（批准回复、改过再回复、指示）转交给写入那一条的会话（还开着的终端会话；后台跑的定时任务就接着它那一轮的
+/// 会话再跑一次），由它去真正回复；「不回复 / 标记已处理」只改本地状态。
 /// 搜索查全部历史。只在主线程使用。
 final class InboxModel: ObservableObject {
     enum Filter: String, CaseIterable {
@@ -118,9 +119,9 @@ final class InboxModel: ObservableObject {
 
     // MARK: 你的处理
 
-    /// 写入它的会话还在：可以把回复 / 指示交给它。
+    /// 写入它的会话还在（或是后台任务写的）：可以把回复 / 指示交给它。
     func canRespond(_ item: InboxItem) -> Bool {
-        assumeRespondable || terminal(for: item) != nil
+        assumeRespondable || terminal(for: item) != nil || model?.scheduler.canHandOff(item) == true
     }
 
     /// 截图检查界面时（`--inbox-snapshot`）当作会话都还在。
@@ -137,10 +138,14 @@ final class InboxModel: ObservableObject {
         return model?.pool.terminal(id)
     }
 
-    /// 把回复（批准 / 改过的）或指示交给那个会话；它正忙时会排在它的输入队列里。
+    /// 把回复（批准 / 改过的）或指示交给那个会话；它正忙时会排在它的输入队列里（后台任务正在跑时排队）。
     func respond(_ item: InboxItem, _ response: Inbox.Response) {
-        guard let terminal = terminal(for: item) else { return }
-        terminal.send(text: Inbox.message(response, for: item), submit: true)
+        let text = Inbox.message(response, for: item)
+        if let terminal = terminal(for: item) {
+            terminal.send(text: text, submit: true)
+        } else if model?.scheduler.handOff(item, message: text) != true {
+            return
+        }
         handedOff[item.id] = Date()
         AssistantDiag.log("inbox: handed \(response.isSend ? "reply" : "instruction") to session for \(item.source)")
     }

@@ -34,7 +34,7 @@ public final class InboxDatabase {
               id TEXT PRIMARY KEY, source TEXT NOT NULL, status TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL,
               reply TEXT, link TEXT, terminal_id TEXT, created_at REAL NOT NULL, updated_at REAL NOT NULL,
               deleted INTEGER NOT NULL DEFAULT 0, seq INTEGER NOT NULL,
-              platform TEXT, conversation TEXT, sender TEXT);
+              platform TEXT, conversation TEXT, sender TEXT, task_id TEXT, session_id TEXT);
             CREATE INDEX IF NOT EXISTS items_seq ON items(seq);
             CREATE INDEX IF NOT EXISTS items_updated ON items(updated_at);
             CREATE TABLE IF NOT EXISTS notices (
@@ -43,7 +43,7 @@ public final class InboxDatabase {
             """)
         // 早先建的库没有这几列：补上（旧的条目都是空的）。
         let existing = Set(try query("PRAGMA table_info(items)", []) { $0.text(1) ?? "" })
-        for column in ["platform", "conversation", "sender"] where !existing.contains(column) {
+        for column in ["platform", "conversation", "sender", "task_id", "session_id"] where !existing.contains(column) {
             try exec("ALTER TABLE items ADD COLUMN \(column) TEXT")
         }
         try exec("CREATE INDEX IF NOT EXISTS items_platform ON items(platform)")
@@ -61,13 +61,14 @@ public final class InboxDatabase {
             merged.platform = Inbox.normalizedPlatform(merged.platform)
             try run("""
                 INSERT OR REPLACE INTO items (id, source, status, title, body, reply, link, terminal_id, created_at, updated_at,
-                                              platform, conversation, sender, deleted, seq)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, (SELECT COALESCE(MAX(seq), 0) + 1 FROM items))
+                                              platform, conversation, sender, task_id, session_id, deleted, seq)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, (SELECT COALESCE(MAX(seq), 0) + 1 FROM items))
                 """, [.text(merged.id), .text(merged.source), .text(merged.status.rawValue), .text(merged.title),
                       .text(merged.body), .optionalText(merged.reply), .optionalText(merged.link),
                       .optionalText(merged.terminalID), .real(merged.createdAt.timeIntervalSince1970),
                       .real(merged.updatedAt.timeIntervalSince1970), .optionalText(merged.platform),
-                      .optionalText(merged.conversation), .optionalText(merged.sender)])
+                      .optionalText(merged.conversation), .optionalText(merged.sender), .optionalText(merged.taskID),
+                      .optionalText(merged.sessionID)])
             return merged
         }
     }
@@ -136,7 +137,7 @@ public final class InboxDatabase {
     /// seq 之后有变化的条目（含被删掉的），以及新的 seq。
     public func changes(after seq: Int64) -> (items: [(item: InboxItem, deleted: Bool)], seq: Int64) {
         let rows = (try? query("SELECT \(Self.columns), deleted, seq FROM items WHERE seq > ? ORDER BY seq", [.int(seq)]) { row in
-            (item: Self.item(row), deleted: row.int(13) != 0, seq: row.int(14))
+            (item: Self.item(row), deleted: row.int(15) != 0, seq: row.int(16))
         }) ?? []
         return (rows.map { ($0.item, $0.deleted) }, rows.last?.seq ?? seq)
     }
@@ -170,13 +171,14 @@ public final class InboxDatabase {
     // MARK: SQL
 
     private static let columns =
-        "id, source, status, title, body, reply, link, terminal_id, created_at, updated_at, platform, conversation, sender"
+        "id, source, status, title, body, reply, link, terminal_id, created_at, updated_at, platform, conversation, sender, task_id, session_id"
 
     private static func item(_ row: Row) -> InboxItem {
         InboxItem(id: row.text(0) ?? "", source: row.text(1) ?? "",
                   status: InboxItem.Status(rawValue: row.text(2) ?? "") ?? .needsYou, title: row.text(3) ?? "",
                   body: row.text(4) ?? "", reply: row.text(5), link: row.text(6), terminalID: row.text(7),
-                  platform: row.text(10), conversation: row.text(11), sender: row.text(12),
+                  taskID: row.text(13), sessionID: row.text(14), platform: row.text(10), conversation: row.text(11),
+                  sender: row.text(12),
                   createdAt: Date(timeIntervalSince1970: row.real(8)), updatedAt: Date(timeIntervalSince1970: row.real(9)))
     }
 

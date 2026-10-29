@@ -1,0 +1,173 @@
+import AppKit
+import CCDeskCore
+
+/// Claude 的定时任务在后台跑（设计 §38）：`claude -p`，不开交互式会话，不会卡在信任文件夹、等批准之类的确认上。
+/// 同一个任务同时只跑一个：到点时还在跑就跳过这一轮；你在收件箱里的回复 / 指示排队，等它跑完接着那个会话做。
+/// 每次的结果追加到 `~/.cc-desk/task-logs/<任务 id>.log`；出错（含超时）往收件箱写一条「需要你」。
+extension TaskScheduler {
+    struct BackgroundJob {
+        var prompt: String
+        var session: ScheduledTasks.BackgroundSession
+        var reason: String
+        /// 做完往收件箱写一条「做完了」（附最后的回答）；按间隔的任务不写，免得每几分钟一条。
+        var reportsResult: Bool
+        /// 任务正在跑时排队（你的回复）；否则跳过（到点的一轮）。
+        var queuesWhenBusy: Bool
+    }
+
+    struct BackgroundOutcome {
+        var session: String
+        var status: Int32?
+        var output: String
+        var errors: String
+        var failure: String?
+        var duration: TimeInterval
+    }
+
+    static let backgroundTimeout: TimeInterval = 30 * 60
+    static let logDirectory = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".cc-desk/task-logs", isDirectory: true)
+
+    static func logURL(_ task: UUID) -> URL { logDirectory.appendingPathComponent("\(task.uuidString).log") }
+
+    /// 到点 / 立即运行 / 补跑的一轮：开一个新会话。
+    func runRound(_ task: ScheduledTask, prompt: String, reason: String) {
+        var interval = false
+        if case .interval = task.schedule { interval = true }
+        runInBackground(task, BackgroundJob(prompt: prompt, session: .new(UUID().uuidString), reason: reason,
+                                            reportsResult: !interval, queuesWhenBusy: false))
+    }
+
+    /// 这一条是后台任务写的、能把你的处理交给它。
+    func canHandOff(_ item: InboxItem) -> Bool {
+        backgroundTask(for: item) != nil
+    }
+
+    /// 把你的回复 / 指示交给写这一条的后台任务：接着那一轮的会话做（找不到那个会话就新开一个）。
+    @discardableResult
+    func handOff(_ item: InboxItem, message: String) -> Bool {
+        guard let task = backgroundTask(for: item) else { return false }
+        let session: ScheduledTasks.BackgroundSession = item.sessionID.map { .resume($0) } ?? .new(UUID().uuidString)
+        runInBackground(task, BackgroundJob(prompt: message, session: session, reason: "inbox \(item.id)",
+                                            reportsResult: false, queuesWhenBusy: true))
+        return true
+    }
+
+    private func backgroundTask(for item: InboxItem) -> ScheduledTask? {
+        guard let id = item.taskID.flatMap(UUID.init(uuidString:)),
+              let task = tasks.first(where: { $0.id == id }), ScheduledTasks.runsInBackground(task) else { return nil }
+        return task
+    }
+
+    func runInBackground(_ task: ScheduledTask, _ job: BackgroundJob) {
+        guard running[task.id] == nil else {
+            if job.queuesWhenBusy {
+                pending[task.id, default: []].append(job)
+                AssistantDiag.log("tasks: \"\(task.name)\" busy, queued (\(job.reason))")
+            } else {
+                AssistantDiag.log("tasks: \"\(task.name)\" skipped (\(job.reason)): still running")
+            }
+            return
+        }
+        running[task.id] = Date()
+        lastLaunch[task.id] = Date()
+        lastError[task.id] = nil
+        AssistantDiag.log("tasks: running \"\(task.name)\" in the background (\(job.reason)) session=\(job.session.id)")
+        let directory = URL(fileURLWithPath: task.expandedDirectory, isDirectory: true)
+        let base = ProcessInfo.processInfo.environment
+        let bin = CLICommand.binDirectory.path
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let outcome = Self.execute(task, job, directory: directory, base: base, bin: bin)
+            DispatchQueue.main.async { self?.finished(task, job, outcome) }
+        }
+    }
+
+    /// 在后台线程上跑完一次。接着某个会话做却失败了（会话不在了…），换新会话再试一次。
+    private static func execute(_ task: ScheduledTask, _ job: BackgroundJob, directory: URL, base: [String: String],
+                                bin: String) -> BackgroundOutcome {
+        let started = Date()
+        guard let claude = AssistantClient.shared.claudeExecutable() else {
+            return BackgroundOutcome(session: job.session.id, status: nil, output: "", errors: "",
+                                     failure: L("tasks.error.agent", task.agent.displayName), duration: 0)
+        }
+        func attempt(_ session: ScheduledTasks.BackgroundSession) -> BackgroundOutcome {
+            let env = ScheduledTasks.backgroundEnvironment(for: task, sessionID: session.id, base: base, binDirectory: bin,
+                                                           searchPath: claude.searchPath)
+            let args = ScheduledTasks.backgroundArguments(for: task, prompt: job.prompt, session: session)
+            switch ProcessRunner.capture(claude.path, args, environment: env, cwd: directory, timeout: backgroundTimeout,
+                                         maxOutputBytes: 4_000_000) {
+            case .exited(let out):
+                return BackgroundOutcome(session: session.id, status: out.status, output: out.stdout, errors: out.stderr,
+                                         failure: nil, duration: Date().timeIntervalSince(started))
+            case .failed(let message):
+                return BackgroundOutcome(session: session.id, status: nil, output: "", errors: "", failure: message,
+                                         duration: Date().timeIntervalSince(started))
+            case .timedOut:
+                return BackgroundOutcome(session: session.id, status: nil, output: "", errors: "",
+                                         failure: L("tasks.error.timeout", Int(backgroundTimeout / 60)),
+                                         duration: Date().timeIntervalSince(started))
+            }
+        }
+        let first = attempt(job.session)
+        if case .resume = job.session, first.status != 0, first.failure == nil {
+            return attempt(.new(UUID().uuidString))
+        }
+        return first
+    }
+
+    private func finished(_ task: ScheduledTask, _ job: BackgroundJob, _ outcome: BackgroundOutcome) {
+        running[task.id] = nil
+        let result = ScheduledTasks.BackgroundResult.parse(outcome.output)
+        Self.appendLog(task, job, outcome, result)
+        let failed = outcome.failure != nil || outcome.status != 0 || result?.isError == true
+        AssistantDiag.log("tasks: \"\(task.name)\" finished in \(Int(outcome.duration))s status=\(outcome.status.map(String.init) ?? "-") error=\(failed)")
+        if failed {
+            let detail = outcome.failure
+                ?? (result?.text).flatMap { $0.isEmpty ? nil : $0 }
+                ?? String(outcome.errors.suffix(1500)).trimmingCharacters(in: .whitespacesAndNewlines)
+            fail(task, L("tasks.error.run", outcome.status.map { Int($0) } ?? -1, detail))
+        } else {
+            lastResult[task.id] = result?.text.map(Self.firstLine)
+            if job.reportsResult {
+                model?.inbox.add(InboxItem(id: "task:\(task.id.uuidString):\(outcome.session)", source: L("tasks.inbox.source"),
+                                           status: .done, title: L("tasks.inbox.finished", task.name),
+                                           body: String((result?.text ?? "").prefix(4000)), taskID: task.id.uuidString,
+                                           sessionID: result?.sessionID ?? outcome.session))
+            }
+        }
+        if var queue = pending[task.id], !queue.isEmpty {
+            let next = queue.removeFirst()
+            pending[task.id] = queue.isEmpty ? nil : queue
+            if let current = tasks.first(where: { $0.id == task.id }) { runInBackground(current, next) }
+        }
+    }
+
+    private static func firstLine(_ text: String) -> String {
+        let line = text.split(whereSeparator: \.isNewline).first.map(String.init) ?? ""
+        return line.count > 120 ? String(line.prefix(120)) + "…" : line
+    }
+
+    /// 追加一段到任务的日志（超过 1 MB 时只留后面 512 KB）。
+    private static func appendLog(_ task: ScheduledTask, _ job: BackgroundJob, _ outcome: BackgroundOutcome,
+                                  _ result: ScheduledTasks.BackgroundResult?) {
+        let url = logURL(task.id)
+        try? FileManager.default.createDirectory(at: logDirectory, withIntermediateDirectories: true)
+        var text = "── \(Date().formatted(date: .numeric, time: .standard)) · \(job.reason) · session \(outcome.session)"
+            + " · \(Int(outcome.duration))s · exit \(outcome.status.map(String.init) ?? "-")\n"
+        if let failure = outcome.failure { text += failure + "\n" }
+        if let answer = result?.text { text += answer + "\n" } else if !outcome.output.isEmpty { text += String(outcome.output.suffix(4000)) + "\n" }
+        if !outcome.errors.isEmpty { text += "[stderr]\n" + String(outcome.errors.suffix(4000)) + "\n" }
+        var data = (try? Data(contentsOf: url)) ?? Data()
+        data.append(Data((text + "\n").utf8))
+        if data.count > 1_000_000 { data = data.suffix(512_000) }
+        try? data.write(to: url, options: .atomic)
+        chmod(url.path, 0o600)
+    }
+
+    func openLog(_ id: UUID) {
+        let url = Self.logURL(id)
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    func hasLog(_ id: UUID) -> Bool { FileManager.default.fileExists(atPath: Self.logURL(id).path) }
+}
