@@ -92,14 +92,22 @@ private struct TaskRow: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                if let error = scheduler.lastError[task.id] {
-                    Text(error).uiFont(size: 11).foregroundStyle(.orange)
-                } else if let at = scheduler.lastLaunch[task.id] {
-                    Text(L("tasks.lastLaunch", at.formatted(date: .omitted, time: .shortened)))
+                if let since = scheduler.running[task.id] {
+                    Text(L("tasks.running", since.formatted(date: .omitted, time: .shortened)))
                         .uiFont(size: 11).foregroundStyle(.secondary)
+                } else if let error = scheduler.lastError[task.id] {
+                    Text(error).uiFont(size: 11).foregroundStyle(.orange).lineLimit(2)
+                } else if let at = scheduler.lastLaunch[task.id] {
+                    Text(([L("tasks.lastLaunch", at.formatted(date: .omitted, time: .shortened))]
+                          + [scheduler.lastResult[task.id]].compactMap { $0 }).joined(separator: " · "))
+                        .uiFont(size: 11).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
             Spacer(minLength: 8)
+            if ScheduledTasks.runsInBackground(task), scheduler.hasLog(task.id) {
+                Button(L("tasks.log")) { scheduler.openLog(task.id) }
+                    .help(L("tasks.log.help"))
+            }
             Button(L("tasks.runNow")) { scheduler.runNow(task.id) }
                 .help(L("tasks.runNow.help"))
             Button(L("tasks.edit"), action: edit)
@@ -155,9 +163,13 @@ private struct TaskEditor: View {
                         DatePicker(L("tasks.field.to"), selection: windowTime(\.to), displayedComponents: .hourAndMinute)
                         Toggle(L("tasks.field.weekdaysOnly"), isOn: weekdaysOnly)
                     }
-                    VStack(alignment: .leading, spacing: 4) {
-                        Toggle(L("tasks.field.reuse"), isOn: reuse)
-                        SettingsNote(text: L("tasks.field.reuseNote"))
+                    if ScheduledTasks.runsInBackground(task) {
+                        SettingsNote(text: L("tasks.field.backgroundNote"))
+                    } else {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Toggle(L("tasks.field.reuse"), isOn: reuse)
+                            SettingsNote(text: L("tasks.field.reuseNote"))
+                        }
                     }
                 }
                 Section {
@@ -229,7 +241,7 @@ private struct TaskEditor: View {
     }
 
     private func commit() {
-        task.allowedTools = Activity.list(from: toolsText)
+        task.allowedTools = ScheduledTasks.toolList(from: toolsText)
         var environment: [String: String] = [:]
         for line in environmentText.split(separator: "\n") {
             let parts = line.split(separator: "=", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }

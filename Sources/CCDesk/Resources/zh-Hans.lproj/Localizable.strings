@@ -765,8 +765,14 @@
 "tasks.new.blankName" = "新的定时任务";
 "tasks.enabled.help" = "打开后到点自动运行";
 "tasks.lastLaunch" = "上次运行：%@";
+"tasks.running" = "正在后台运行（%@ 开始）";
+"tasks.log" = "查看输出";
+"tasks.log.help" = "打开这个任务每次运行的输出记录";
+"tasks.field.backgroundNote" = "Claude 的任务在后台运行（claude -p）：不开会话，不会停下来等你确认（包括第一次进文件夹时的信任确认），免确认列表以外的操作自动拒绝。结果和要你处理的事进收件箱，每次的输出可以在任务列表里「查看输出」。到点时上一次还没跑完就跳过这一次。";
+"tasks.error.timeout" = "运行超过 %d 分钟，已停止";
+"tasks.error.run" = "运行出错（退出码 %d）：%@";
 "tasks.runNow" = "立即运行";
-"tasks.runNow.help" = "现在就新开一个会话运行（算作今天已运行）";
+"tasks.runNow.help" = "现在就运行一次（算作今天已运行）";
 "tasks.edit" = "编辑";
 "tasks.delete" = "删除";
 "tasks.save" = "保存";
@@ -784,7 +790,7 @@
 "tasks.field.promptNote" = "到点后作为第一句话发给 agent。可以用这些占位，运行时换成对应的日期：%@（date 如 2026-10-28，date_label 带星期，day 如 20261028，month 如 2026-10，week_start 是那一周的周一，prev_workday 是上一个工作日）。";
 "tasks.field.advanced" = "权限与环境";
 "tasks.field.tools" = "免确认的工具";
-"tasks.field.toolsNote" = "只对 Claude 有效，空格分隔，原样传给 --allowedTools，比如 Bash(ccdesk:*) Edit(./**)。其他工具照常要你确认：会话显示等批准，并推送到手机。";
+"tasks.field.toolsNote" = "只对 Claude 有效，空格分隔（括号里的空格不算），比如 Bash(ccdesk:*) Bash(git log:*) Edit(./**)。列表以外要确认的操作在后台运行时自动拒绝。";
 "tasks.field.environment" = "环境变量";
 "tasks.field.environmentNote" = "每行一个 KEY=VALUE。";
 "tasks.backfill" = "补跑过去的日子";

@@ -112,6 +112,7 @@ extension CLICommand {
                             source: options.values["--source"] ?? (existing == nil ? env["CC_DESK_TASK"] ?? "agent" : ""),
                             status: status, title: title, body: (body ?? nil) ?? "", reply: reply ?? nil,
                             link: options.values["--link"], terminalID: env["CC_DESK_TERMINAL_ID"],
+                            taskID: env["CC_DESK_TASK_ID"], sessionID: env["CC_DESK_SESSION_ID"],
                             platform: options.values["--platform"], conversation: options.values["--conversation"],
                             sender: options.values["--sender"], createdAt: now)
         do {

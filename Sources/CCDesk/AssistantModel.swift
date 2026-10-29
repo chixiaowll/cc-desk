@@ -117,6 +117,11 @@ final class AssistantClient: @unchecked Sendable {
         return resolveFailedAt != nil ? false : nil
     }
 
+    /// 解析（必要时）并返回 claude 路径和登录 shell 的 PATH。会阻塞，只在后台线程上调用（定时任务后台运行用）。
+    func claudeExecutable() -> (path: String, searchPath: String?)? {
+        resolveQueue.sync { resolve() }.map { ($0.path, $0.searchPath) }
+    }
+
     /// 在后台预先解析 claude 路径（打开对话模式时调用）。
     func prepare(completion: ((Bool) -> Void)? = nil) {
         resolveQueue.async { [self] in

@@ -35,14 +35,20 @@ public struct InboxItem: Codable, Equatable, Identifiable, Sendable {
     public var reply: String?
     /// 打开原处的链接（Slack 消息、PR、文档…）。
     public var link: String?
-    /// 写入它的会话（终端 id），用来跳回那个会话。
+    /// 写入它的会话（终端 id），用来跳回那个会话、把你的回复交给它。
     public var terminalID: String?
+    /// 在后台跑的定时任务写的：哪个任务、哪个 agent 会话（`claude --resume` 接着它处理你的回复）。
+    public var taskID: String?
+    public var sessionID: String?
     public var createdAt: Date
     public var updatedAt: Date
 
     public init(id: String, source: String, status: Status, title: String, body: String = "", reply: String? = nil,
-                link: String? = nil, terminalID: String? = nil, platform: String? = nil, conversation: String? = nil,
-                sender: String? = nil, createdAt: Date = Date(), updatedAt: Date? = nil) {
+                link: String? = nil, terminalID: String? = nil, taskID: String? = nil, sessionID: String? = nil,
+                platform: String? = nil, conversation: String? = nil, sender: String? = nil, createdAt: Date = Date(),
+                updatedAt: Date? = nil) {
+        self.taskID = taskID
+        self.sessionID = sessionID
         self.id = id
         self.source = source
         self.platform = platform
@@ -140,6 +146,8 @@ public enum Inbox {
         if item.reply == nil { item.reply = old.reply }
         if item.link == nil { item.link = old.link }
         if item.terminalID == nil { item.terminalID = old.terminalID }
+        if item.taskID == nil { item.taskID = old.taskID }
+        if item.sessionID == nil { item.sessionID = old.sessionID }
         if item.title.isEmpty { item.title = old.title }
         if item.source.isEmpty { item.source = old.source }
         if item.platform == nil { item.platform = old.platform }

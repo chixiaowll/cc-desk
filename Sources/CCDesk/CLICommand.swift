@@ -12,7 +12,8 @@ import CCDeskCore
 ///     ccdesk inbox get ID [--json] / ccdesk inbox list [--status S] [--source S] [--platform P] [--since DATE] [--limit N]
 ///     ccdesk inbox search 关键词… [同样的筛选] [--json]                                                     查历史
 ///     ccdesk notify TITLE [BODY] [--link URL]                                                  提醒一下（通知 + 手机推送）
-/// `--body-file -` 从标准输入读。写入时自动带上所在的会话（`CC_DESK_TERMINAL_ID`）；来源默认是定时任务名（`CC_DESK_TASK`）。
+/// `--body-file -` 从标准输入读。写入时自动带上所在的会话（`CC_DESK_TERMINAL_ID`；后台跑的定时任务是 `CC_DESK_TASK_ID` 和
+/// `CC_DESK_SESSION_ID`）；来源默认是定时任务名（`CC_DESK_TASK`）。
 enum CLICommand {
     static let binDirectory = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".cc-desk/bin", isDirectory: true)
     static let usage = """

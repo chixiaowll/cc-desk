@@ -72,9 +72,18 @@ final class InboxDatabaseTests: XCTestCase {
         XCTAssertEqual(db.search("微信").map(\.id), ["w"], "按平台显示的名字")
         XCTAssertEqual(db.search("slack 超时").map(\.id), ["s"])
 
+        var background = item("b", .draft, at: 35)
+        background.taskID = "TASK"
+        background.sessionID = "SESSION"
+        try db.save(background)
+        XCTAssertEqual([db.item("b")?.taskID, db.item("b")?.sessionID], ["TASK", "SESSION"])
+
         let update = InboxItem(id: "s", source: "", status: .replied, title: "", createdAt: t0.addingTimeInterval(40))
         let saved = try db.save(update)
         XCTAssertEqual([saved.platform, saved.conversation, saved.sender], ["slack", "#backend", "张三"], "更新时没给的沿用")
+        let backgroundUpdate = try db.save(InboxItem(id: "b", source: "", status: .replied, title: "",
+                                                     createdAt: t0.addingTimeInterval(50)))
+        XCTAssertEqual([backgroundUpdate.taskID, backgroundUpdate.sessionID], ["TASK", "SESSION"])
     }
 
     func testOlderDatabasesGainTheNewColumns() throws {
