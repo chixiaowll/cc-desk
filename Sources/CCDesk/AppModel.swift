@@ -121,6 +121,8 @@ final class AppModel: ObservableObject {
     let archiver = TranscriptArchiver()
     /// 定时任务（设计 §38）。
     let scheduler = TaskScheduler()
+    /// 收件箱（设计 §39）。
+    let inbox = InboxModel()
     let archivedTranscripts = TranscriptIndex(root: TranscriptArchive.defaultRoot.appendingPathComponent("claude", isDirectory: true))
     /// Codex / pi 会话文件索引；只在 `queue` 上使用。
     let agentIndex = AgentSessionIndex()
@@ -213,9 +215,11 @@ final class AppModel: ObservableObject {
         conversation.host = self
         startCommandHintMonitor()
         archiver.start()
-        ActivityCommand.installShim()
+        CLICommand.installShim()
         scheduler.model = self
         scheduler.start()
+        inbox.model = self
+        inbox.start()
         work.start()
         companion.start()
         startControlServer()
@@ -227,6 +231,7 @@ final class AppModel: ObservableObject {
         }
         installTerminalPathClicks()
         notifier.onOpen = { [weak self] key in self?.openFromNotification(key) }
+        notifier.onOpenInbox = { [weak self] id in self?.inbox.showWindow(select: id) }
         notifier.onApproval = { [weak self] key, reason, episode, approve in
             self?.respondFromNotification(key, expectedReason: reason, expectedEpisode: episode, approve: approve)
         }

@@ -1,0 +1,382 @@
+import SwiftUI
+import AppKit
+import CCDeskCore
+
+/// 收件箱窗口（设计 §39）：左边列表（需要你 / 已回复 / 已跳过 / 全部，按来源筛选；「需要你」里还有等批准的会话），
+/// 右边详情（原消息与排查结论、拟回复可改、批准并回复 / 不回复、给它指示、在原处打开、转到会话）。
+struct InboxView: View {
+    @ObservedObject var inbox: InboxModel
+    /// 等批准的会话（「需要你」里一起列出）。
+    let waitingRows: [SidebarRow]
+    /// 转到某个会话（主窗口里选中）。
+    let openSession: (SidebarRow) -> Void
+    @Environment(\.colorScheme) private var colorScheme
+    @ObservedObject private var themes = ThemeStore.shared
+
+    private var visibleItems: [InboxItem] {
+        inbox.items.filter { item in
+            guard inbox.source == nil || item.source == inbox.source else { return false }
+            switch inbox.filter {
+            case .attention: return Inbox.needsAttention(item.status)
+            case .replied: return item.status == .replied
+            case .skipped: return item.status == .skipped || item.status == .done
+            case .all: return true
+            }
+        }
+    }
+
+    var body: some View {
+        let theme = themes.theme(for: colorScheme)
+        HStack(spacing: 0) {
+            list(theme)
+                .frame(width: 340)
+                .background(theme.side)
+            theme.line.frame(width: 1)
+            detail(theme)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(theme.main)
+        }
+    }
+
+    // MARK: 列表
+
+    private func list(_ theme: Theme) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Picker("", selection: $inbox.filter) {
+                Text(L("inbox.filter.attention", inbox.attentionCount + waitingRows.count)).tag(InboxModel.Filter.attention)
+                Text(L("inbox.filter.replied")).tag(InboxModel.Filter.replied)
+                Text(L("inbox.filter.skipped")).tag(InboxModel.Filter.skipped)
+                Text(L("inbox.filter.all")).tag(InboxModel.Filter.all)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            if inbox.sources.count > 1 {
+                Picker(L("inbox.source"), selection: $inbox.source) {
+                    Text(L("inbox.source.all")).tag(String?.none)
+                    ForEach(inbox.sources, id: \.self) { Text($0).tag(String?.some($0)) }
+                }
+                .fixedSize()
+            }
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 2) {
+                    if inbox.filter == .attention {
+                        ForEach(waitingRows) { row in
+                            InboxSessionRow(row: row, selected: inbox.selection == "session:\(row.id)", theme: theme)
+                                .onTapGesture { inbox.selection = "session:\(row.id)" }
+                        }
+                    }
+                    ForEach(visibleItems) { item in
+                        InboxItemRow(item: item, selected: inbox.selection == item.id, theme: theme)
+                            .onTapGesture { inbox.selection = item.id }
+                            .contextMenu {
+                                Button(L("inbox.action.delete"), role: .destructive) { inbox.delete(item) }
+                            }
+                    }
+                    if visibleItems.isEmpty && (inbox.filter != .attention || waitingRows.isEmpty) {
+                        Text(inbox.filter == .attention ? L("inbox.empty.attention") : L("inbox.empty"))
+                            .uiFont(size: 12)
+                            .foregroundStyle(theme.fg3)
+                            .padding(.vertical, 20)
+                            .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+        }
+        .padding(12)
+    }
+
+    // MARK: 详情
+
+    @ViewBuilder
+    private func detail(_ theme: Theme) -> some View {
+        if let selection = inbox.selection, selection.hasPrefix("session:"),
+           let row = waitingRows.first(where: { "session:\($0.id)" == selection }) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(row.displayName).uiFont(size: 16, weight: .semibold).foregroundStyle(theme.fg1)
+                Text(L("inbox.session.waiting", row.groupTitle)).uiFont(size: 12).foregroundStyle(theme.fg2)
+                if case .waiting(let reason?) = row.session.status {
+                    Text(reason).uiFont(size: 12.5).foregroundStyle(theme.fg1).textSelection(.enabled)
+                }
+                Button(L("inbox.action.goToSession")) { openSession(row) }
+                Spacer()
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else if let item = inbox.items.first(where: { $0.id == inbox.selection }) {
+            InboxDetail(item: item, inbox: inbox, theme: theme)
+                .id(item.id + item.updatedAt.description)
+        } else {
+            Text(L("inbox.placeholder"))
+                .uiFont(size: 13)
+                .foregroundStyle(theme.fg3)
+        }
+    }
+}
+
+/// 收件箱窗口的内容：观察 AppModel，把等批准的会话交给 InboxView。
+struct InboxWindowContent: View {
+    @ObservedObject var inbox: InboxModel
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        InboxView(inbox: inbox, waitingRows: model.groups.flatMap(\.rows).filter { $0.session.status.isWaiting }) { row in
+            model.revealMainWindow?()
+            model.activateRevealing(row)
+        }
+    }
+}
+
+/// 一条的详情。拟回复框按这一条初始化（换一条或它被更新时重建）。
+private struct InboxDetail: View {
+    let item: InboxItem
+    @ObservedObject var inbox: InboxModel
+    let theme: Theme
+    @State private var reply: String
+    @State private var instruction = ""
+
+    init(item: InboxItem, inbox: InboxModel, theme: Theme) {
+        self.item = item
+        self.inbox = inbox
+        self.theme = theme
+        _reply = State(initialValue: item.reply ?? "")
+    }
+
+    private var actionable: Bool { Inbox.needsAttention(item.status) }
+    private var canRespond: Bool { inbox.canRespond(item) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(item.title).uiFont(size: 16, weight: .semibold).foregroundStyle(theme.fg1).textSelection(.enabled)
+                    HStack(spacing: 8) {
+                        InboxStatusChip(status: item.status, theme: theme)
+                        Text("\(item.source) · \(item.updatedAt.formatted(date: .abbreviated, time: .shortened))")
+                            .uiFont(size: 11.5).foregroundStyle(theme.fg3)
+                    }
+                    if !item.body.isEmpty {
+                        Text(Self.markdown(item.body))
+                            .uiFont(size: 12.5)
+                            .foregroundStyle(theme.fg1)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    if item.status == .replied, let sent = item.reply {
+                        section(L("inbox.reply.sent")) {
+                            Text(sent).uiFont(size: 12.5).foregroundStyle(theme.fg1).textSelection(.enabled)
+                        }
+                    }
+                }
+                .padding(20)
+            }
+            if actionable {
+                theme.line.frame(height: 1)
+                responder
+                    .padding(16)
+            }
+            theme.line.frame(height: 1)
+            HStack(spacing: 8) {
+                if item.link != nil { Button(L("inbox.action.open")) { inbox.open(item) } }
+                if item.terminalID != nil { Button(L("inbox.action.goToSession")) { inbox.goToSession(item) } }
+                Spacer()
+                if actionable {
+                    Button(L("inbox.action.markDone")) { inbox.setStatus(item, .done) }
+                }
+            }
+            .padding(12)
+        }
+    }
+
+    /// 拟回复（可改）→ 批准并回复 / 不回复；给它的指示。写入它的会话已经关了时只能去原处处理。
+    private var responder: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let at = inbox.handedOff[item.id] {
+                SettingsNote(text: L("inbox.handedOff", at.formatted(date: .omitted, time: .shortened)))
+            }
+            if canRespond {
+                Text(item.status == .draft ? L("inbox.reply.draft") : L("inbox.reply.yours"))
+                    .uiFont(size: 12, weight: .semibold).foregroundStyle(theme.fg2)
+                TextEditor(text: $reply)
+                    .uiFont(size: 12.5)
+                    .frame(minHeight: 70, maxHeight: 140)
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(theme.line))
+                HStack(spacing: 8) {
+                    let edited = reply != (item.reply ?? "")
+                    Button(edited || item.reply == nil ? L("inbox.action.sendEdited") : L("inbox.action.approve")) {
+                        inbox.respond(item, .send(reply))
+                    }
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .disabled(reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button(L("inbox.action.noReply")) { inbox.setStatus(item, .skipped) }
+                }
+                HStack(spacing: 8) {
+                    TextField(L("inbox.instruction.placeholder"), text: $instruction)
+                    Button(L("inbox.action.instruct")) {
+                        inbox.respond(item, .instruct(instruction))
+                        instruction = ""
+                    }
+                    .disabled(instruction.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            } else {
+                SettingsNote(text: L("inbox.sessionGone"))
+                if let draft = item.reply {
+                    section(L("inbox.reply.draft")) {
+                        Text(draft).uiFont(size: 12.5).foregroundStyle(theme.fg1).textSelection(.enabled)
+                    }
+                    Button(L("inbox.action.copy")) {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(draft, forType: .string)
+                    }
+                }
+            }
+        }
+    }
+
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).uiFont(size: 12, weight: .semibold).foregroundStyle(theme.fg2)
+            content()
+        }
+    }
+
+    /// 行内 Markdown（粗体、代码、链接），保留换行。
+    static func markdown(_ text: String) -> AttributedString {
+        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+            ?? AttributedString(text)
+    }
+}
+
+/// 列表里的一条：状态点、标题、来源 · 时间、正文第一行。
+private struct InboxItemRow: View {
+    let item: InboxItem
+    let selected: Bool
+    let theme: Theme
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Circle().fill(InboxStatusChip.color(item.status, theme)).frame(width: 7, height: 7).padding(.top, 5)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(item.title).uiFont(size: 12.5, weight: Inbox.needsAttention(item.status) ? .semibold : .regular)
+                    .foregroundStyle(theme.fg1).lineLimit(1)
+                Text("\(item.source) · \(RelativeTime.short(from: item.updatedAt, now: Date()))")
+                    .uiFont(size: 11).foregroundStyle(theme.fg3).lineLimit(1)
+                if let first = item.body.split(separator: "\n").first {
+                    Text(String(first)).uiFont(size: 11).foregroundStyle(theme.fg2).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 7).fill(selected ? theme.sel : hovering ? theme.hover : Color.clear))
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+    }
+}
+
+/// 「需要你」里等批准的会话。
+private struct InboxSessionRow: View {
+    let row: SidebarRow
+    let selected: Bool
+    let theme: Theme
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Circle().fill(theme.pillWaitBg).frame(width: 7, height: 7).padding(.top, 5)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(row.displayName).uiFont(size: 12.5, weight: .semibold).foregroundStyle(theme.fg1).lineLimit(1)
+                Text(L("inbox.session.row", row.groupTitle)).uiFont(size: 11).foregroundStyle(theme.fg3).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 7).fill(selected ? theme.sel : Color.clear))
+        .contentShape(Rectangle())
+    }
+}
+
+struct InboxStatusChip: View {
+    let status: InboxItem.Status
+    let theme: Theme
+
+    static func color(_ status: InboxItem.Status, _ theme: Theme) -> Color {
+        switch status {
+        case .draft: return theme.dot
+        case .needsYou: return theme.pillWaitBg
+        case .replied: return theme.unread
+        case .skipped, .done: return theme.fg3
+        }
+    }
+
+    static func label(_ status: InboxItem.Status) -> String {
+        switch status {
+        case .draft: return L("inbox.status.draft")
+        case .needsYou: return L("inbox.status.needsYou")
+        case .replied: return L("inbox.status.replied")
+        case .skipped: return L("inbox.status.skipped")
+        case .done: return L("inbox.status.done")
+        }
+    }
+
+    var body: some View {
+        Text(Self.label(status))
+            .uiFont(size: 11, weight: .semibold)
+            .foregroundStyle(.white)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2)
+            .background(Capsule().fill(Self.color(status, theme)))
+    }
+}
+
+/// 侧栏工具栏的收件箱按钮：角标是要你出手的条数（待审批、需要你决定、等批准的会话）。
+struct InboxToolbarButton: View {
+    @ObservedObject var inbox: InboxModel
+    @ObservedObject var model: AppModel
+
+    var body: some View {
+        let count = inbox.attentionCount + model.groups.flatMap(\.rows).filter { $0.session.status.isWaiting }.count
+        Button { inbox.showWindow() } label: {
+            Image(systemName: count > 0 ? "tray.full" : "tray")
+                .overlay(alignment: .topTrailing) {
+                    if count > 0 {
+                        Text("\(min(count, 99))")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 4)
+                            .background(Capsule().fill(Color.red))
+                            .offset(x: 8, y: -6)
+                    }
+                }
+        }
+        .help(L("inbox.toolbar.help"))
+    }
+}
+
+/// `CCDesk --inbox-snapshot <png> [条目 id]`：把收件箱窗口（读本机的收件箱日志）画到图片里后退出，不启动 App；
+/// 用来检查界面（设计 §39）。按系统外观（深色 / 浅色）画。
+enum InboxSnapshot {
+    static func runIfRequested() {
+        let args = Array(CommandLine.arguments.dropFirst())
+        guard let i = args.firstIndex(of: "--inbox-snapshot"), i + 1 < args.count else { return }
+        _ = NSApplication.shared
+        let inbox = InboxModel()
+        inbox.loadForSnapshot()
+        inbox.assumeRespondable = true
+        inbox.selection = i + 2 < args.count ? args[i + 2] : inbox.items.first?.id
+        let size = NSSize(width: 980, height: 640)
+        let host = NSHostingView(rootView: InboxView(inbox: inbox, waitingRows: [], openSession: { _ in })
+            .uiScaleRoot().frame(width: size.width, height: size.height))
+        host.frame = NSRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { exit(1) }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        guard let png = rep.representation(using: .png, properties: [:]),
+              (try? png.write(to: URL(fileURLWithPath: args[i + 1]))) != nil else { exit(1) }
+        exit(0)
+    }
+}

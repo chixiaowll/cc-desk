@@ -182,7 +182,8 @@ enum CCDeskMain {
         CompanionTest.runIfRequested()
         AssistantAPISelfTest.runIfRequested()
         PushSecretImport.runIfRequested()
-        ActivityCommand.runIfRequested()
+        CLICommand.runIfRequested()
+        InboxSnapshot.runIfRequested()
         SingleInstance.acquireOrHandOff()
         CCDeskApp.main()
     }

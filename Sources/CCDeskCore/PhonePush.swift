@@ -158,6 +158,11 @@ public struct PushSecrets: Equatable, Sendable {
 /// 推送的事件状态（webhook 的 `status` 字段）。
 public enum PushStatus: String, Sendable {
     case waiting, finished, test
+    /// 收件箱里新的「需要你」、`ccdesk notify`（设计 §39）：和等批准一样要你出手。
+    case notice
+
+    /// 要你马上出手的（Bark 时效性通知、ntfy 高优先级）。
+    var isUrgent: Bool { self == .waiting || self == .notice }
 }
 
 /// 一条推送的内容：只有项目名、会话标题、状态和简短原因，不带对话内容。
@@ -205,6 +210,13 @@ public struct PushMessage: Equatable, Sendable {
     public static func test() -> PushMessage {
         PushMessage(title: L("push.test.title"), body: L("push.test.body"), session: "CC Desk", project: "CC Desk",
                     status: .test)
+    }
+
+    /// 收件箱 / `ccdesk notify` 的提醒（设计 §39）：标题和正文由写入方给，正文截短。
+    public static func notice(title: String, body: String, source: String, url: String? = nil) -> PushMessage {
+        PushMessage(title: SidebarBuilder.singleLine(title, maxLength: titleLimit),
+                    body: ApprovalNotification.body(body.isEmpty ? source : body, limit: reasonLimit),
+                    session: SidebarBuilder.singleLine(title, maxLength: titleLimit), project: source, status: .notice, url: url)
     }
 }
 
@@ -315,7 +327,7 @@ public enum PushRequestBuilder {
             guard let base = httpURL(settings.barkServer) else { return .failure(.invalidURL) }
             var json: [String: Any] = ["device_key": secrets.barkDeviceKey, "title": message.title, "body": message.body,
                                        "group": group]
-            if message.status == .waiting { json["level"] = "timeSensitive" }
+            if message.status.isUrgent { json["level"] = "timeSensitive" }
             if let url = message.url { json["url"] = url }
             return jsonRequest(base.appendingPathComponent("push"), json, headers: [:])
         case .ntfy:
@@ -323,8 +335,8 @@ public enum PushRequestBuilder {
             guard let base = httpURL(settings.ntfyServer) else { return .failure(.invalidURL) }
             // JSON 发布（POST 到服务根地址）：标题放 JSON 里，避免 HTTP 头不能放中文。
             var json: [String: Any] = ["topic": secrets.ntfyTopic, "title": message.title, "message": message.body,
-                                       "priority": message.status == .waiting ? 4 : 3,
-                                       "tags": [message.status == .waiting ? "warning" : "white_check_mark"]]
+                                       "priority": message.status.isUrgent ? 4 : 3,
+                                       "tags": [message.status.isUrgent ? "warning" : "white_check_mark"]]
             if let url = message.url { json["click"] = url }
             var headers: [String: String] = [:]
             if !secrets.ntfyToken.isEmpty { headers["Authorization"] = "Bearer \(secrets.ntfyToken)" }

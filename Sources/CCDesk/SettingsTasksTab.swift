@@ -135,18 +135,30 @@ private struct TaskEditor: View {
             Form {
                 Section {
                     TextField(L("tasks.field.name"), text: $task.name)
-                    Picker(L("tasks.field.repeat"), selection: isDaily) {
-                        Text(L("tasks.repeat.daily")).tag(true)
-                        Text(L("tasks.repeat.weekly")).tag(false)
+                    Picker(L("tasks.field.repeat"), selection: kind) {
+                        Text(L("tasks.repeat.daily")).tag(Kind.daily)
+                        Text(L("tasks.repeat.weekly")).tag(Kind.weekly)
+                        Text(L("tasks.repeat.interval")).tag(Kind.interval)
                     }
-                    if isDaily.wrappedValue {
+                    switch kind.wrappedValue {
+                    case .daily:
                         Toggle(L("tasks.field.weekdaysOnly"), isOn: weekdaysOnly)
-                    } else {
+                        DatePicker(L("tasks.field.time"), selection: time, displayedComponents: .hourAndMinute)
+                    case .weekly:
                         Picker(L("tasks.field.weekday"), selection: weekday) {
                             ForEach(TaskText.weekdays, id: \.day) { Text($0.name).tag($0.day) }
                         }
+                        DatePicker(L("tasks.field.time"), selection: time, displayedComponents: .hourAndMinute)
+                    case .interval:
+                        Stepper(L("tasks.field.every", every.wrappedValue), value: every, in: 1...720)
+                        DatePicker(L("tasks.field.from"), selection: windowTime(\.from), displayedComponents: .hourAndMinute)
+                        DatePicker(L("tasks.field.to"), selection: windowTime(\.to), displayedComponents: .hourAndMinute)
+                        Toggle(L("tasks.field.weekdaysOnly"), isOn: weekdaysOnly)
                     }
-                    DatePicker(L("tasks.field.time"), selection: time, displayedComponents: .hourAndMinute)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(L("tasks.field.reuse"), isOn: reuse)
+                        SettingsNote(text: L("tasks.field.reuseNote"))
+                    }
                 }
                 Section {
                     Picker(L("tasks.field.agent"), selection: $task.agent) {
@@ -240,21 +252,57 @@ private struct TaskEditor: View {
 
     // MARK: 时间表的绑定
 
-    private var isDaily: Binding<Bool> {
+    enum Kind: Hashable { case daily, weekly, interval }
+
+    /// 按间隔的各项（换成按间隔时的默认：每 5 分钟、10:00–19:00、只在工作日）。
+    struct Window {
+        var every = 5
+        var from = 10 * 60
+        var to = 19 * 60
+        var weekdaysOnly = true
+    }
+
+    private var window: Window {
+        if case .interval(let e, let f, let t, let w) = task.schedule { return Window(every: e, from: f, to: t, weekdaysOnly: w) }
+        return Window()
+    }
+
+    private func setWindow(_ change: (inout Window) -> Void) {
+        var w = window
+        change(&w)
+        task.schedule = .interval(every: w.every, from: w.from, to: w.to, weekdaysOnly: w.weekdaysOnly)
+    }
+
+    private var kind: Binding<Kind> {
         Binding(get: {
-            if case .daily = task.schedule { return true }
-            return false
-        }, set: { daily in
+            switch task.schedule {
+            case .daily: return .daily
+            case .weekly: return .weekly
+            case .interval: return .interval
+            }
+        }, set: { kind in
             let minutes = Self.minutes(task.schedule)
-            task.schedule = daily ? .daily(minutes: minutes, weekdaysOnly: true) : .weekly(weekday: 6, minutes: minutes)
+            switch kind {
+            case .daily: task.schedule = .daily(minutes: minutes, weekdaysOnly: true)
+            case .weekly: task.schedule = .weekly(weekday: 6, minutes: minutes)
+            case .interval: setWindow { _ in }
+            }
         })
     }
 
     private var weekdaysOnly: Binding<Bool> {
         Binding(get: {
-            if case .daily(_, let w) = task.schedule { return w }
-            return false
-        }, set: { task.schedule = .daily(minutes: Self.minutes(task.schedule), weekdaysOnly: $0) })
+            switch task.schedule {
+            case .daily(_, let w), .interval(_, _, _, let w): return w
+            case .weekly: return false
+            }
+        }, set: { value in
+            if case .interval = task.schedule {
+                setWindow { $0.weekdaysOnly = value }
+            } else {
+                task.schedule = .daily(minutes: Self.minutes(task.schedule), weekdaysOnly: value)
+            }
+        })
     }
 
     private var weekday: Binding<Int> {
@@ -262,6 +310,23 @@ private struct TaskEditor: View {
             if case .weekly(let d, _) = task.schedule { return d }
             return 6
         }, set: { task.schedule = .weekly(weekday: $0, minutes: Self.minutes(task.schedule)) })
+    }
+
+    private var every: Binding<Int> {
+        Binding(get: { window.every }, set: { value in setWindow { $0.every = max(1, value) } })
+    }
+
+    private var reuse: Binding<Bool> {
+        Binding(get: { task.reusesSession }, set: { task.reuseSession = $0 })
+    }
+
+    private func windowTime(_ key: WritableKeyPath<Window, Int>) -> Binding<Date> {
+        Binding(get: {
+            Calendar.current.startOfDay(for: Date()).addingTimeInterval(TimeInterval(window[keyPath: key] * 60))
+        }, set: { date in
+            let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+            setWindow { $0[keyPath: key] = (c.hour ?? 0) * 60 + (c.minute ?? 0) }
+        })
     }
 
     private var time: Binding<Date> {
@@ -273,6 +338,7 @@ private struct TaskEditor: View {
             switch task.schedule {
             case .daily(_, let w): task.schedule = .daily(minutes: minutes, weekdaysOnly: w)
             case .weekly(let d, _): task.schedule = .weekly(weekday: d, minutes: minutes)
+            case .interval: break
             }
         })
     }
@@ -280,6 +346,7 @@ private struct TaskEditor: View {
     private static func minutes(_ schedule: ScheduledTask.Schedule) -> Int {
         switch schedule {
         case .daily(let m, _), .weekly(_, let m): return m
+        case .interval(_, let from, _, _): return from
         }
     }
 }
@@ -299,6 +366,9 @@ enum TaskText {
         case .weekly(let d, let m):
             let name = weekdays.first { $0.day == d }?.name ?? "\(d)"
             return L("tasks.schedule.weekly", name, String(format: "%02d:%02d", m / 60, m % 60))
+        case .interval(let every, let from, let to, let weekdaysOnly):
+            let range = String(format: "%02d:%02d–%02d:%02d", from / 60, from % 60, to / 60, to % 60)
+            return weekdaysOnly ? L("tasks.schedule.intervalWeekdays", range, every) : L("tasks.schedule.interval", range, every)
         }
     }
 }
