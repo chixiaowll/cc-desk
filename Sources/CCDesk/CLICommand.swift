@@ -6,10 +6,11 @@ import CCDeskCore
 ///
 ///     ccdesk activity [--date 2026-10-28|today|yesterday] [--from … --to … [--brief]] [--json]   某天在各会话里做了什么
 ///     ccdesk inbox add --id ID --title T [--status draft|needs-you|replied|skipped|done] [--source S]
+///                      [--platform slack|wechat|lark|email|… --conversation 频道/群 --sender 谁]  原消息从哪来
 ///                      [--body TEXT|--body-file F] [--reply TEXT|--reply-file F] [--link URL]  写一条（同 id 是更新）
 ///     ccdesk inbox update ID [--status …] [--title …] [--body…] [--reply…] [--link …]           只改给出的字段
-///     ccdesk inbox get ID [--json] / ccdesk inbox list [--status S] [--source S] [--since DATE] [--limit N] [--json]
-///     ccdesk inbox search 关键词… [--status S] [--source S] [--since DATE] [--limit N] [--json]                 查历史
+///     ccdesk inbox get ID [--json] / ccdesk inbox list [--status S] [--source S] [--platform P] [--since DATE] [--limit N]
+///     ccdesk inbox search 关键词… [同样的筛选] [--json]                                                     查历史
 ///     ccdesk notify TITLE [BODY] [--link URL]                                                  提醒一下（通知 + 手机推送）
 /// `--body-file -` 从标准输入读。写入时自动带上所在的会话（`CC_DESK_TERMINAL_ID`）；来源默认是定时任务名（`CC_DESK_TASK`）。
 enum CLICommand {
@@ -17,11 +18,13 @@ enum CLICommand {
     static let usage = """
     usage: ccdesk activity [--date YYYY-MM-DD|today|yesterday] [--from YYYY-MM-DD --to YYYY-MM-DD] [--brief] [--json]
            ccdesk inbox add --id ID --title TITLE [--status draft|needs-you|replied|skipped|done] [--source NAME]
-                            [--body TEXT | --body-file FILE] [--reply TEXT | --reply-file FILE] [--link URL] [--json]
+                            [--platform slack|wechat|wecom|lark|dingtalk|email|github|…] [--conversation WHERE]
+                            [--sender WHO] [--body TEXT | --body-file FILE] [--reply TEXT | --reply-file FILE]
+                            [--link URL] [--json]
            ccdesk inbox update ID [--status S] [--title T] [--body…] [--reply…] [--link URL] [--json]
            ccdesk inbox get ID [--json]
-           ccdesk inbox list [--status S] [--source NAME] [--since YYYY-MM-DD] [--limit N] [--json]
-           ccdesk inbox search WORDS… [--status S] [--source NAME] [--since YYYY-MM-DD] [--limit N] [--json]
+           ccdesk inbox list [--status S] [--source NAME] [--platform P] [--since YYYY-MM-DD] [--limit N] [--json]
+           ccdesk inbox search WORDS… [--status S] [--source NAME] [--platform P] [--since YYYY-MM-DD] [--limit N] [--json]
            ccdesk notify TITLE [BODY] [--link URL]
     """
 

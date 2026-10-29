@@ -41,6 +41,28 @@ final class InboxTests: XCTestCase {
         XCTAssertEqual(merged.updatedAt, t0.addingTimeInterval(300))
     }
 
+    func testOriginNamesThePlatformOrWhoWroteIt() {
+        var slack = item("a", .draft)
+        slack.platform = "slack"
+        slack.conversation = "#backend"
+        slack.sender = "张三"
+        XCTAssertEqual(Inbox.origin(slack), "Slack")
+        XCTAssertEqual(Inbox.originDetail(slack), "#backend · 张三")
+        slack.conversation = nil
+        XCTAssertEqual(Inbox.originDetail(slack), "张三")
+        var unknown = item("b", .draft)
+        unknown.platform = "matrix"
+        XCTAssertEqual(Inbox.origin(unknown), "matrix", "认不出的照原样")
+        XCTAssertEqual(Inbox.origin(item("c", .done)), "Slack 值守", "不是消息时按写入它的")
+        XCTAssertEqual(Inbox.originDetail(item("c", .done)), "Slack 值守")
+        XCTAssertEqual(Inbox.platforms(matching: "Lark"), ["lark"])
+        XCTAssertEqual(Inbox.platforms(matching: "git"), ["github", "gitlab"])
+        XCTAssertEqual(Inbox.platforms(matching: "微信"), ["wechat"])
+        XCTAssertEqual(Inbox.normalizedPlatform(" Feishu "), "lark", "别名换成短名")
+        XCTAssertEqual(Inbox.normalizedPlatform("Matrix"), "matrix")
+        XCTAssertNil(Inbox.normalizedPlatform("  "))
+    }
+
     func testOnlyNewlyActionableItemsRemindYou() {
         XCTAssertTrue(Inbox.becameActionable(item("a", .draft), old: nil))
         XCTAssertTrue(Inbox.becameActionable(item("a", .needsYou), old: item("a", .skipped)))

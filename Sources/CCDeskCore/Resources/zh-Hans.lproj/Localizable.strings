@@ -175,3 +175,8 @@
 /* 收件箱：转交给会话的话（设计 §39） */
 "inbox.message.send" = "[CC Desk 收件箱] 回复 id=%@：把下面这段原样回复到「%@」%@，不要改写、不要补充；发出后运行 `ccdesk inbox update %@ --status replied --reply-file <发出的内容>`。";
 "inbox.message.instruct" = "[CC Desk 收件箱] 指示 id=%@（「%@」）：按下面的话处理；有了新的拟回复就用 `ccdesk inbox update %@ --status draft --reply-file <拟回复>` 更新这一条，等我审批，不要直接发。";
+"inbox.platform.wechat" = "微信";
+"inbox.platform.wecom" = "企业微信";
+"inbox.platform.lark" = "飞书";
+"inbox.platform.dingtalk" = "钉钉";
+"inbox.platform.email" = "邮件";

@@ -175,3 +175,8 @@
 /* Inbox: messages handed to the session (design §39) */
 "inbox.message.send" = "[CC Desk inbox] reply id=%@: post the text below verbatim as the reply to \"%@\"%@ without rewording or adding anything; then run `ccdesk inbox update %@ --status replied --reply-file <the posted text>`.";
 "inbox.message.instruct" = "[CC Desk inbox] instruction id=%@ (\"%@\"): handle it as told below; when you have a new draft reply, update this item with `ccdesk inbox update %@ --status draft --reply-file <draft>` and wait for my approval instead of posting it.";
+"inbox.platform.wechat" = "WeChat";
+"inbox.platform.wecom" = "WeCom";
+"inbox.platform.lark" = "Lark";
+"inbox.platform.dingtalk" = "DingTalk";
+"inbox.platform.email" = "Email";
