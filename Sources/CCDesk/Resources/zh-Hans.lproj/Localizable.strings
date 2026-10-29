@@ -769,6 +769,12 @@
 "tasks.log" = "查看输出";
 "tasks.log.help" = "打开这个任务每次运行的输出记录";
 "tasks.field.backgroundNote" = "Claude 的任务在后台运行（claude -p）：不开会话，不会停下来等你确认（包括第一次进文件夹时的信任确认），免确认列表以外的操作自动拒绝。结果和要你处理的事进收件箱，每次的输出可以在任务列表里「查看输出」。到点时上一次还没跑完就跳过这一次。";
+"tasks.trigger.title" = "通知触发";
+"tasks.trigger.toggle" = "有新通知时也运行";
+"tasks.trigger.note" = "CC Desk 每 15 秒看一次这台 Mac 的通知记录（本地查询，不用大模型、不花 token）。选中的 App 有新通知、又在上面的时间范围里（按间隔的时间段、只在工作日），就叫醒它跑一轮，并把通知内容一起交给它；连着来的通知攒 20 秒一起交，它正忙就等它跑完。App 没开、勿扰、或者你正看着那个对话时不会有通知，所以最好保留每天一两次的定时检查兜底。读不到通知记录时，在 系统设置 › 隐私与安全性 › 完全磁盘访问权限 里允许 CC Desk。";
+"tasks.trigger.none" = "这台 Mac 上还没有 App 发过通知";
+"tasks.trigger.unreadable" = "读不到系统通知记录：在 系统设置 › 隐私与安全性 › 完全磁盘访问权限 里允许 CC Desk";
+"tasks.trigger.summary" = "有新通知时（%@）";
 "tasks.field.model" = "模型";
 "tasks.field.model.default" = "跟 Claude 的设置";
 "tasks.field.modelNote" = "每几分钟跑一次的巡检选 Sonnet 或 Haiku 能省很多额度；要深入排查、写长文的任务再用 Opus。";
@@ -880,6 +886,7 @@
 "tasks.field.to" = "到";
 "tasks.field.reuse" = "每次在同一个会话里接着做";
 "tasks.field.reuseNote" = "到点时那个会话空闲就把提示词发进去，正忙就跳过这一次；会话关了会重新开一个。按间隔的任务默认打开。";
+"tasks.field.reuseNote.background" = "一直是同一个会话（像一个常驻的助手）：每一轮和你在收件箱里对它说的话都接着它做，它记得处理过什么，每轮只看新的；上下文长了 Claude 会自动压缩。它正在处理你的话时，到点就跳过这一轮。按间隔的任务默认打开。";
 "tasks.schedule.interval" = "每天 %@ 每 %d 分钟";
 "tasks.schedule.intervalWeekdays" = "工作日 %@ 每 %d 分钟";
 "inbox.search.placeholder" = "搜索全部历史（内容、发送人、群、平台…）";

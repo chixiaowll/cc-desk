@@ -180,3 +180,4 @@
 "inbox.platform.lark" = "Lark";
 "inbox.platform.dingtalk" = "DingTalk";
 "inbox.platform.email" = "Email";
+"tasks.trigger.header" = "This run was triggered by the new notifications below (from macOS notifications; the text may be truncated, so check the original). Only handle the messages behind these notifications; no full check is needed:";

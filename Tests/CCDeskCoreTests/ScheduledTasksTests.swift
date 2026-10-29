@@ -143,6 +143,30 @@ final class ScheduledTasksTests: XCTestCase {
         XCTAssertNil(ScheduledTasks.BackgroundResult.parse("not json"))
     }
 
+    func testNotificationRunsOnlyWithinTheTaskHours() {
+        var t = ScheduledTask(name: "t", enabled: true, schedule: .interval(every: 10, from: 10 * 60, to: 19 * 60, weekdaysOnly: true),
+                              directory: "/w", prompt: "p")
+        XCTAssertTrue(ScheduledTasks.isActive(t, now: at(29, 10, 30), calendar: calendar), "周四 10:30")
+        XCTAssertFalse(ScheduledTasks.isActive(t, now: at(29, 20), calendar: calendar), "过了 19:00")
+        XCTAssertFalse(ScheduledTasks.isActive(t, now: at(31, 11), calendar: calendar), "周六")
+        t.schedule = .daily(minutes: 600, weekdaysOnly: false)
+        XCTAssertTrue(ScheduledTasks.isActive(t, now: at(31, 23), calendar: calendar))
+        t.enabled = false
+        XCTAssertFalse(ScheduledTasks.isActive(t, now: at(29, 11), calendar: calendar))
+    }
+
+    func testNotificationsAreAttachedToThePrompt() {
+        let notices = [SystemNotification(id: 1, app: "com.slack", title: "张三", subtitle: "#backend", body: "接口\n超时了",
+                                          date: at(29, 10, 5)),
+                       SystemNotification(id: 2, app: "com.slack", title: "李四", date: at(29, 10, 6))]
+        let prompt = ScheduledTasks.notificationPrompt("看一轮", notices, appName: { _ in "Slack" }, calendar: calendar)
+        XCTAssertTrue(prompt.hasPrefix("看一轮\n\n"))
+        XCTAssertTrue(prompt.hasSuffix("- 10:05 [Slack] 张三 · #backend：接口 超时了\n- 10:06 [Slack] 李四"), prompt)
+        XCTAssertTrue(ScheduledTasks.notificationPrompt("先看{{notifications}}再说", notices, appName: { $0 }, calendar: calendar)
+            .hasSuffix("再说"))
+        XCTAssertEqual(ScheduledTasks.render("看一轮{{notifications}}", day: at(29, 0), calendar: calendar), "看一轮", "定时运行时去掉")
+    }
+
     func testToolListKeepsSpacesInsideParentheses() {
         XCTAssertEqual(ScheduledTasks.toolList(from: "Bash(git log:*) Read(./**),Grep\nmcp__x__y  Bash(a (b) c)"),
                        ["Bash(git log:*)", "Read(./**)", "Grep", "mcp__x__y", "Bash(a (b) c)"])

@@ -769,6 +769,12 @@
 "tasks.log" = "Output";
 "tasks.log.help" = "Open the output of each run of this task";
 "tasks.field.backgroundNote" = "Claude tasks run in the background (claude -p): no session window, and they never stop to wait for you (including the folder trust check on the first run); actions outside the allowed list are denied automatically. Results and things that need you go to the inbox, and each run's output is under Output in the task list. If the previous run is still going when the next one is due, that run is skipped.";
+"tasks.trigger.title" = "Notification trigger";
+"tasks.trigger.toggle" = "Also run when new notifications arrive";
+"tasks.trigger.note" = "CC Desk checks this Mac's notification history every 15 seconds (a local lookup: no model, no tokens). When a selected app posts a new notification within the hours above (the interval window, weekdays only if set), the task runs once with the notification text attached; notifications arriving together are batched for 20 seconds, and if the task is busy they wait until it finishes. Apps that are closed, Do Not Disturb, or a conversation you are looking at produce no notification, so keep a scheduled check once or twice a day as a backstop. If the history cannot be read, allow CC Desk under System Settings › Privacy & Security › Full Disk Access.";
+"tasks.trigger.none" = "No app has posted a notification on this Mac yet";
+"tasks.trigger.unreadable" = "Cannot read the notification history: allow CC Desk under System Settings › Privacy & Security › Full Disk Access";
+"tasks.trigger.summary" = "on new notifications (%@)";
 "tasks.field.model" = "Model";
 "tasks.field.model.default" = "Same as Claude's setting";
 "tasks.field.modelNote" = "Sonnet or Haiku saves a lot of usage for checks that run every few minutes; use Opus for deep investigation or long writing.";
@@ -880,6 +886,7 @@
 "tasks.field.to" = "To";
 "tasks.field.reuse" = "Keep using the same session";
 "tasks.field.reuseNote" = "At each run the prompt goes into that session if it is idle, and the run is skipped if it is busy; a new session opens if it was closed. On by default for interval tasks.";
+"tasks.field.reuseNote.background" = "Always the same session (like a standing assistant): every run and everything you say to it from the inbox continue it, so it remembers what it has handled and only looks at what is new; Claude compacts the context when it grows. A run is skipped if it is still busy with what you said. On by default for interval tasks.";
 "tasks.schedule.interval" = "Daily %@ every %d min";
 "tasks.schedule.intervalWeekdays" = "Weekdays %@ every %d min";
 "inbox.search.placeholder" = "Search all history (text, sender, chat, platform…)";

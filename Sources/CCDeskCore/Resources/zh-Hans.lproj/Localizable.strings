@@ -180,3 +180,4 @@
 "inbox.platform.lark" = "飞书";
 "inbox.platform.dingtalk" = "钉钉";
 "inbox.platform.email" = "邮件";
+"tasks.trigger.header" = "这一轮是被下面这些新通知叫醒的（来自 macOS 的通知，内容可能被截断，以原文为准）。只需要处理这些通知对应的消息，不用做完整的一轮检查：";

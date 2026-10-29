@@ -27,6 +27,11 @@ public struct ScheduledTask: Codable, Equatable, Identifiable, Sendable {
     /// 用哪个模型（只对 Claude：`opus` / `sonnet` / `haiku` 或完整模型名，传给 `--model`）；nil 跟 Claude 自己的设置。
     /// 每几分钟跑一次的巡检用便宜的模型能省很多额度。
     public var model: String?
+    /// 这些 App（bundle id）有新的系统通知时也运行一轮（只在任务的时间范围内）：CC Desk 直接看 macOS 的通知记录，
+    /// 不用大模型；通知内容一起交给 agent。nil / 空 = 不看通知。
+    public var notifyApps: [String]?
+    /// 已经看过的最后一条通知送来的时间（通知记录里的原值）；nil = 还没开始看（开始时从最新的往后看，不处理以前的）。
+    public var lastNotification: TimeInterval?
     /// 额外的环境变量。
     public var environment: [String: String]
     /// 最近一次按时运行的是哪一天（`yyyyMMdd`；按间隔的任务是那一个时段 `yyyyMMddHHmm`）。
@@ -38,8 +43,10 @@ public struct ScheduledTask: Codable, Equatable, Identifiable, Sendable {
 
     public init(id: UUID = UUID(), name: String, enabled: Bool = false, schedule: Schedule, directory: String,
                 agent: AgentKind = .claude, prompt: String, allowedTools: [String] = [], environment: [String: String] = [:],
-                lastRun: String? = nil, reuseSession: Bool? = nil, session: String? = nil, model: String? = nil) {
+                lastRun: String? = nil, reuseSession: Bool? = nil, session: String? = nil, model: String? = nil,
+                notifyApps: [String]? = nil) {
         self.model = model
+        self.notifyApps = notifyApps
         self.id = id
         self.name = name
         self.enabled = enabled
@@ -105,6 +112,38 @@ public enum ScheduledTasks {
             .map { Run(day: $0, key: Activity.dayKey($0, calendar: calendar)) }
     }
 
+    /// 现在是不是在任务的时间范围里（通知触发用）：按间隔的在时间段内（只在工作日的看是不是工作日），每天的看是不是工作日，
+    /// 每周的不限。
+    public static func isActive(_ task: ScheduledTask, now: Date, calendar: Calendar = .current) -> Bool {
+        guard task.enabled else { return false }
+        let workday = isWorkday(calendar.startOfDay(for: now), calendar: calendar)
+        switch task.schedule {
+        case .interval(_, let from, let to, let weekdaysOnly):
+            let c = calendar.dateComponents([.hour, .minute], from: now)
+            let minute = (c.hour ?? 0) * 60 + (c.minute ?? 0)
+            return (!weekdaysOnly || workday) && minute >= from && minute <= to
+        case .daily(_, let weekdaysOnly):
+            return !weekdaysOnly || workday
+        case .weekly:
+            return true
+        }
+    }
+
+    /// 被新通知叫醒的这一轮的提示词：任务的提示词（替换好占位）后面附上这些通知；提示词里有 `{{notifications}}` 就放在那儿。
+    public static func notificationPrompt(_ prompt: String, _ notices: [SystemNotification], appName: (String) -> String,
+                                          calendar: Calendar = .current) -> String {
+        let lines = notices.map { n -> String in
+            let c = calendar.dateComponents([.hour, .minute], from: n.date)
+            let head = [n.title, n.subtitle].filter { !$0.isEmpty }.joined(separator: " · ")
+            let body = n.body.count > 300 ? String(n.body.prefix(300)) + "…" : n.body
+            return String(format: "- %02d:%02d ", c.hour ?? 0, c.minute ?? 0) + "[\(appName(n.app))] " + head
+                + (body.isEmpty ? "" : "：" + body.replacingOccurrences(of: "\n", with: " "))
+        }
+        let block = L("tasks.trigger.header") + "\n" + lines.joined(separator: "\n")
+        if prompt.contains("{{notifications}}") { return prompt.replacingOccurrences(of: "{{notifications}}", with: block) }
+        return prompt + "\n\n" + block
+    }
+
     static func dueDay(_ task: ScheduledTask, now: Date, today: Date, calendar: Calendar) -> Date? {
         switch task.schedule {
         case .daily(let minutes, let weekdaysOnly):
@@ -137,10 +176,11 @@ public enum ScheduledTasks {
     // MARK: 提示词
 
     /// 提示词里可以用的占位（都按要运行的那一天算）。
-    public static let placeholders = ["{{date}}", "{{date_label}}", "{{day}}", "{{month}}", "{{week_start}}", "{{prev_workday}}"]
+    public static let placeholders = ["{{date}}", "{{date_label}}", "{{day}}", "{{month}}", "{{week_start}}", "{{prev_workday}}",
+                                      "{{notifications}}"]
 
     /// 替换占位：`{{date}}` 2026-10-28、`{{date_label}}` 2026-10-28（周三）、`{{day}}` 20261028、`{{month}}` 2026-10、
-    /// `{{week_start}}` 那一周的周一、`{{prev_workday}}` 上一个工作日。
+    /// `{{week_start}}` 那一周的周一、`{{prev_workday}}` 上一个工作日；`{{notifications}}` 只在被通知叫醒时有内容，其余时候去掉。
     public static func render(_ prompt: String, day: Date, calendar: Calendar = .current) -> String {
         let iso = { (d: Date) -> String in
             let c = calendar.dateComponents([.year, .month, .day], from: d)
@@ -152,6 +192,7 @@ public enum ScheduledTasks {
         var prev = calendar.date(byAdding: .day, value: -1, to: day) ?? day
         while !isWorkday(prev, calendar: calendar) { prev = calendar.date(byAdding: .day, value: -1, to: prev) ?? prev }
         return prompt
+            .replacingOccurrences(of: "{{notifications}}", with: "")
             .replacingOccurrences(of: "{{date_label}}", with: Activity.dateLabel(day, calendar: calendar))
             .replacingOccurrences(of: "{{date}}", with: date)
             .replacingOccurrences(of: "{{day}}", with: Activity.dayKey(day, calendar: calendar))

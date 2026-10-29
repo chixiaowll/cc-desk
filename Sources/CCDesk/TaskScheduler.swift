@@ -19,6 +19,13 @@ final class TaskScheduler: ObservableObject {
     var activeSessions: Set<String> = []
     /// 等那个会话跑完再接着做的（你在收件箱里说的话）。
     var pending: [String: [BackgroundJob]] = [:]
+    /// 通知触发（TaskScheduler+Notifications）：攒着、还没交给任务的新通知；已经约好过一会儿交的任务；
+    /// 正在后台读通知记录；读不到通知记录的任务（只提示一次）。
+    var pendingNotices: [UUID: [SystemNotification]] = [:]
+    var noticeRunScheduled: Set<UUID> = []
+    var notificationCheckInFlight = false
+    var notificationProblem: Set<UUID> = []
+    var notificationTimer: Timer?
 
     weak var model: AppModel?
     private let store: URL
@@ -45,6 +52,7 @@ final class TaskScheduler: ObservableObject {
         timer = t
         // 启动后等一会再看（补跑错过的不要和启动时的其他工作挤在一起）。
         DispatchQueue.main.asyncAfter(deadline: .now() + 90) { [weak self] in self?.check() }
+        updateNotificationWatch()
     }
 
     /// 到点的任务各开一个会话。先记下「这一天跑过了」再启动，启动失败也不会每分钟重试。
@@ -75,8 +83,17 @@ final class TaskScheduler: ObservableObject {
     // MARK: 增删改
 
     func save(_ task: ScheduledTask) {
-        if let i = tasks.firstIndex(where: { $0.id == task.id }) { tasks[i] = task } else { tasks.append(task) }
+        if let i = tasks.firstIndex(where: { $0.id == task.id }) {
+            // 编辑框里的是打开时的副本：运行中记下的常驻会话、看到哪条通知以现在的为准。
+            var edited = task
+            edited.session = tasks[i].session
+            edited.lastNotification = tasks[i].lastNotification
+            tasks[i] = edited
+        } else {
+            tasks.append(task)
+        }
         persist()
+        updateNotificationWatch()
     }
 
     func delete(_ id: UUID) {
@@ -84,18 +101,34 @@ final class TaskScheduler: ObservableObject {
         lastLaunch[id] = nil
         lastError[id] = nil
         lastResult[id] = nil
+        pendingNotices[id] = nil
         persist()
+        updateNotificationWatch()
     }
 
     func setEnabled(_ id: UUID, _ enabled: Bool) {
         guard let i = tasks.firstIndex(where: { $0.id == id }), tasks[i].enabled != enabled else { return }
         tasks[i].enabled = enabled
         persist()
+        updateNotificationWatch()
     }
 
     private func setLastRun(_ id: UUID, _ key: String) {
         guard let i = tasks.firstIndex(where: { $0.id == id }) else { return }
         tasks[i].lastRun = key
+        persist()
+    }
+
+    /// 看到的最后一条通知（不保存，调用方攒着一起保存）。
+    func noteLastNotification(_ id: UUID, _ value: TimeInterval) {
+        guard let i = tasks.firstIndex(where: { $0.id == id }) else { return }
+        tasks[i].lastNotification = value
+    }
+
+    /// 后台任务的常驻会话（agent 的会话 id）。
+    func setBackgroundSession(_ id: UUID, _ session: String) {
+        guard let i = tasks.firstIndex(where: { $0.id == id }) else { return }
+        tasks[i].session = session
         persist()
     }
 
@@ -105,7 +138,7 @@ final class TaskScheduler: ObservableObject {
         persist()
     }
 
-    private func persist() {
+    func persist() {
         do {
             try ScheduledTasks.save(tasks, to: store)
         } catch {
@@ -115,7 +148,7 @@ final class TaskScheduler: ObservableObject {
 
     // MARK: 启动
 
-    private func launch(_ task: ScheduledTask, prompt: String, reason: String) {
+    func launch(_ task: ScheduledTask, prompt: String, reason: String) {
         guard let model else { return }
         let directory = task.expandedDirectory
         do {
