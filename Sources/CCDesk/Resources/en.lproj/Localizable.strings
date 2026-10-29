@@ -853,6 +853,8 @@
 "inbox.notify.needsYou" = "%@: needs your decision";
 "tasks.inbox.source" = "Scheduled tasks";
 "tasks.inbox.finished" = "Scheduled task \"%@\" finished";
+"tasks.stalled.title" = "Scheduled task \"%@\" opened a session but hasn't started";
+"tasks.stalled.body" = "The new session has been idle for a minute and is probably waiting for you. Most often it is the first run in this folder and Claude asks whether you trust it: choose \"Yes, I trust this folder\" and it won't ask again. It may also need a sign-in or an update. Use Go to Session to check, then Mark as Handled.";
 "tasks.repeat.interval" = "Interval";
 "tasks.field.every" = "Every %d minutes";
 "tasks.field.from" = "From";

@@ -169,7 +169,7 @@ public enum ScheduledTasks {
     // MARK: 启动命令
 
     /// 在会话里执行的命令：`PATH` 里加上 `ccdesk` 所在目录、`CC_DESK_TASK` 设成任务名（写收件箱时作来源）、设好其余
-    /// 环境变量，再启动 agent（带第一句话；Claude 另带 `--allowedTools`，放在提示词后面，免得提示词被可变长参数吞掉）。
+    /// 环境变量，再启动 agent（带第一句话；Claude 另用 `--settings` 带上免确认的工具，放在提示词后面）。
     /// 环境变量名不合法的跳过。
     public static func command(for task: ScheduledTask, prompt: String, binDirectory: String = "$HOME/.cc-desk/bin") -> String? {
         guard let launcher = AgentAdapters.adapter(for: task.agent) else { return nil }
@@ -178,10 +178,25 @@ public enum ScheduledTasks {
             parts.append("\(key)=\(ShellQuote.quote(value))")
         }
         var command = launcher.launchCommand(prompt: prompt)
-        if task.agent == .claude, !task.allowedTools.isEmpty {
-            command += " --allowedTools " + task.allowedTools.map(ShellQuote.quote).joined(separator: " ")
+        if task.agent == .claude, let settings = permissionSettings(task.allowedTools) {
+            command += " --settings " + ShellQuote.quote(settings)
         }
         return (parts + [command]).joined(separator: " ")
+    }
+
+    /// 免确认的工具写成 Claude 的设置 JSON（`permissions.allow`）。不用 `--allowedTools`：它按空格拆分，
+    /// `Bash(git log:*)` 这种带空格的规则会被拆坏。`Write(…)` 规则 Claude 不认（文件规则只看 Edit），换成 `Edit(…)`。
+    static func permissionSettings(_ tools: [String]) -> String? {
+        var allow: [String] = []
+        for tool in tools {
+            var rule = tool.trimmingCharacters(in: .whitespaces)
+            if rule.hasPrefix("Write(") { rule = "Edit(" + rule.dropFirst("Write(".count) }
+            if !rule.isEmpty, !allow.contains(rule) { allow.append(rule) }
+        }
+        guard !allow.isEmpty,
+              let data = try? JSONSerialization.data(withJSONObject: ["permissions": ["allow": allow]],
+                                                      options: [.sortedKeys, .withoutEscapingSlashes]) else { return nil }
+        return String(decoding: data, as: UTF8.self)
     }
 
     static func isEnvironmentName(_ name: String) -> Bool {
@@ -195,7 +210,7 @@ public enum ScheduledTasks {
 
     /// 内置模板：不依赖任何别的软件，结果写成当前目录下的 Markdown 文件。新建时复制一份，用户可以随意改。
     public static var templates: [ScheduledTask] {
-        let tools = ["Bash(ccdesk:*)", "Read(./**)", "Edit(./**)", "Write(./**)"]
+        let tools = ["Bash(ccdesk:*)", "Read(./**)", "Edit(./**)"]
         let base = "~/Documents/CC Desk/"
         return [
             ScheduledTask(name: L("tasks.template.daily.name"), schedule: .daily(minutes: 18 * 60 + 30, weekdaysOnly: true),
