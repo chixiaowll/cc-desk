@@ -8,7 +8,8 @@ import CCDeskCore
 ///     ccdesk inbox add --id ID --title T [--status draft|needs-you|replied|skipped|done] [--source S]
 ///                      [--body TEXT|--body-file F] [--reply TEXT|--reply-file F] [--link URL]  写一条（同 id 是更新）
 ///     ccdesk inbox update ID [--status …] [--title …] [--body…] [--reply…] [--link …]           只改给出的字段
-///     ccdesk inbox get ID [--json] / ccdesk inbox list [--status S] [--source S] [--since DATE] [--json]
+///     ccdesk inbox get ID [--json] / ccdesk inbox list [--status S] [--source S] [--since DATE] [--limit N] [--json]
+///     ccdesk inbox search 关键词… [--status S] [--source S] [--since DATE] [--limit N] [--json]                 查历史
 ///     ccdesk notify TITLE [BODY] [--link URL]                                                  提醒一下（通知 + 手机推送）
 /// `--body-file -` 从标准输入读。写入时自动带上所在的会话（`CC_DESK_TERMINAL_ID`）；来源默认是定时任务名（`CC_DESK_TASK`）。
 enum CLICommand {
@@ -19,7 +20,8 @@ enum CLICommand {
                             [--body TEXT | --body-file FILE] [--reply TEXT | --reply-file FILE] [--link URL] [--json]
            ccdesk inbox update ID [--status S] [--title T] [--body…] [--reply…] [--link URL] [--json]
            ccdesk inbox get ID [--json]
-           ccdesk inbox list [--status S] [--source NAME] [--since YYYY-MM-DD] [--json]
+           ccdesk inbox list [--status S] [--source NAME] [--since YYYY-MM-DD] [--limit N] [--json]
+           ccdesk inbox search WORDS… [--status S] [--source NAME] [--since YYYY-MM-DD] [--limit N] [--json]
            ccdesk notify TITLE [BODY] [--link URL]
     """
 

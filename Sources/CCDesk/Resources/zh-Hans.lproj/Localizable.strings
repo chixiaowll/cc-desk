@@ -860,3 +860,6 @@
 "tasks.field.reuseNote" = "到点时那个会话空闲就把提示词发进去，正忙就跳过这一次；会话关了会重新开一个。按间隔的任务默认打开。";
 "tasks.schedule.interval" = "每天 %@ 每 %d 分钟";
 "tasks.schedule.intervalWeekdays" = "工作日 %@ 每 %d 分钟";
+"inbox.search.placeholder" = "搜索全部历史（标题、内容、回复）";
+"inbox.search.count" = "全部历史里找到 %d 条";
+"inbox.search.none" = "没有找到";

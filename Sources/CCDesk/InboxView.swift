@@ -13,8 +13,11 @@ struct InboxView: View {
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var themes = ThemeStore.shared
 
+    private var searching: Bool { !inbox.query.trimmingCharacters(in: .whitespaces).isEmpty }
+
     private var visibleItems: [InboxItem] {
-        inbox.items.filter { item in
+        if searching { return inbox.searchResults }
+        return inbox.items.filter { item in
             guard inbox.source == nil || item.source == inbox.source else { return false }
             switch inbox.filter {
             case .attention: return Inbox.needsAttention(item.status)
@@ -42,6 +45,11 @@ struct InboxView: View {
 
     private func list(_ theme: Theme) -> some View {
         VStack(alignment: .leading, spacing: 8) {
+            TextField(L("inbox.search.placeholder"), text: $inbox.query)
+                .textFieldStyle(.roundedBorder)
+            if searching {
+                Text(L("inbox.search.count", inbox.searchResults.count)).uiFont(size: 11.5).foregroundStyle(theme.fg3)
+            }
             Picker("", selection: $inbox.filter) {
                 Text(L("inbox.filter.attention", inbox.attentionCount + waitingRows.count)).tag(InboxModel.Filter.attention)
                 Text(L("inbox.filter.replied")).tag(InboxModel.Filter.replied)
@@ -50,7 +58,8 @@ struct InboxView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            if inbox.sources.count > 1 {
+            .disabled(searching)
+            if inbox.sources.count > 1, !searching {
                 Picker(L("inbox.source"), selection: $inbox.source) {
                     Text(L("inbox.source.all")).tag(String?.none)
                     ForEach(inbox.sources, id: \.self) { Text($0).tag(String?.some($0)) }
@@ -59,7 +68,7 @@ struct InboxView: View {
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
-                    if inbox.filter == .attention {
+                    if inbox.filter == .attention, !searching {
                         ForEach(waitingRows) { row in
                             InboxSessionRow(row: row, selected: inbox.selection == "session:\(row.id)", theme: theme)
                                 .onTapGesture { inbox.selection = "session:\(row.id)" }
@@ -72,8 +81,8 @@ struct InboxView: View {
                                 Button(L("inbox.action.delete"), role: .destructive) { inbox.delete(item) }
                             }
                     }
-                    if visibleItems.isEmpty && (inbox.filter != .attention || waitingRows.isEmpty) {
-                        Text(inbox.filter == .attention ? L("inbox.empty.attention") : L("inbox.empty"))
+                    if visibleItems.isEmpty && (searching || inbox.filter != .attention || waitingRows.isEmpty) {
+                        Text(searching ? L("inbox.search.none") : inbox.filter == .attention ? L("inbox.empty.attention") : L("inbox.empty"))
                             .uiFont(size: 12)
                             .foregroundStyle(theme.fg3)
                             .padding(.vertical, 20)
@@ -102,7 +111,8 @@ struct InboxView: View {
             }
             .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
-        } else if let item = inbox.items.first(where: { $0.id == inbox.selection }) {
+        } else if let item = inbox.items.first(where: { $0.id == inbox.selection })
+                    ?? inbox.searchResults.first(where: { $0.id == inbox.selection }) {
             InboxDetail(item: item, inbox: inbox, theme: theme)
                 .id(item.id + item.updatedAt.description)
         } else {

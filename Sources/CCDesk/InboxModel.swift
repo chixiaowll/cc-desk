@@ -2,8 +2,9 @@ import AppKit
 import SwiftUI
 import CCDeskCore
 
-/// 收件箱（设计 §39）：每 2 秒读一次日志里新写的记录；新的「待审批 / 需要你决定」弹通知并推送到手机。你的处理（批准回复、
-/// 改过再回复、指示）转交给写入那一条的会话，由它去真正回复；「不回复 / 标记已处理」只改本地状态。只在主线程使用。
+/// 收件箱（设计 §39）：每 2 秒看一次数据库里有没有新变化（只读 seq 更大的）；新的「待审批 / 需要你决定」弹通知并推送到
+/// 手机。你的处理（批准回复、改过再回复、指示）转交给写入那一条的会话，由它去真正回复；「不回复 / 标记已处理」只改本地状态。
+/// 搜索查全部历史。只在主线程使用。
 final class InboxModel: ObservableObject {
     enum Filter: String, CaseIterable {
         /// 要你出手的：待审批、需要你决定，以及等批准的会话。
@@ -15,12 +16,19 @@ final class InboxModel: ObservableObject {
     @Published var filter: Filter = .attention
     @Published var source: String?
     @Published var selection: String?
+    /// 搜索框里的词（非空时列表显示全部历史里的搜索结果）。
+    @Published var query = "" {
+        didSet { searchResults = query.trimmingCharacters(in: .whitespaces).isEmpty ? [] : (db?.search(query) ?? []) }
+    }
+    @Published private(set) var searchResults: [InboxItem] = []
     /// 已经转交给会话、等它处理的条目（这次运行期间）。
     @Published private(set) var handedOff: [String: Date] = [:]
 
     weak var model: AppModel?
+    private var db: InboxDatabase?
     private var byID: [String: InboxItem] = [:]
-    private var offset: UInt64 = 0
+    private var seq: Int64 = 0
+    private var noticeID: Int64 = 0
     private var timer: Timer?
     private var window: NSWindow?
 
@@ -28,16 +36,13 @@ final class InboxModel: ObservableObject {
     var sources: [String] { Array(Set(items.map(\.source))).sorted() }
 
     func start() {
-        DispatchQueue.global(qos: .utility).async {
-            InboxStore.compact()
-            DispatchQueue.main.async { [weak self] in
-                self?.reload()
-                self?.startPolling()
-            }
+        do {
+            db = try InboxStore.open()
+        } catch {
+            AssistantDiag.log("inbox: cannot open the database: \(error)")
+            return
         }
-    }
-
-    private func startPolling() {
+        reload()
         guard timer == nil else { return }
         let t = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.poll() }
         t.tolerance = 0.5
@@ -45,33 +50,36 @@ final class InboxModel: ObservableObject {
         timer = t
     }
 
-    /// 从头读一遍（启动时、日志被整理过时）：不提醒已经在的。
+    /// 从头读一遍（启动时）：不提醒已经在的。
     private func reload() {
-        byID = InboxStore.items()
-        offset = UInt64((try? FileManager.default.attributesOfItem(atPath: InboxStore.log.path)[.size] as? NSNumber)?
-            .uint64Value ?? 0)
+        guard let db else { return }
+        byID = Dictionary(db.list().map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        seq = db.latestSeq
+        noticeID = db.latestNoticeID
         publish()
     }
 
     private func poll() {
-        guard let (records, end) = InboxStore.records(from: offset) else { return reload() }
-        offset = end
-        guard !records.isEmpty else { return }
-        for record in records {
-            switch record.op {
-            case .upsert:
-                guard let item = record.item else { continue }
-                let old = byID[item.id]
-                byID[item.id] = item
-                if Inbox.becameActionable(item, old: old) { remind(item) }
-                if item.status != old?.status { handedOff[item.id] = nil }
-            case .delete:
-                if let id = record.id { byID[id] = nil }
-            case .notify:
-                if let notice = record.notice, Date().timeIntervalSince(notice.at) < 600 { remind(notice) }
+        guard let db else { return }
+        let changes = db.changes(after: seq)
+        seq = changes.seq
+        for (item, deleted) in changes.items {
+            let old = byID[item.id]
+            if deleted {
+                byID[item.id] = nil
+                continue
             }
+            byID[item.id] = item
+            if Inbox.becameActionable(item, old: old) { remind(item) }
+            if item.status != old?.status { handedOff[item.id] = nil }
         }
-        publish()
+        let notices = db.notices(after: noticeID)
+        noticeID = notices.last?.id ?? noticeID
+        for (_, notice) in notices where Date().timeIntervalSince(notice.at) < 600 { remind(notice) }
+        if !changes.items.isEmpty {
+            publish()
+            if !query.isEmpty { searchResults = db.search(query) }
+        }
     }
 
     private func publish() {
@@ -98,9 +106,9 @@ final class InboxModel: ObservableObject {
 
     func add(_ item: InboxItem) {
         do {
-            try InboxStore.append([.upsert(Inbox.merged(item, over: byID[item.id]))])
+            try db?.save(item)
         } catch {
-            AssistantDiag.log("inbox: write failed: \(error.localizedDescription)")
+            AssistantDiag.log("inbox: write failed: \(error)")
         }
         poll()
     }
@@ -115,8 +123,9 @@ final class InboxModel: ObservableObject {
     /// 截图检查界面时（`--inbox-snapshot`）当作会话都还在。
     var assumeRespondable = false
 
-    /// 截图检查界面时直接读一遍日志。
+    /// 截图检查界面时直接读一遍数据库。
     func loadForSnapshot() {
+        db = try? InboxStore.open()
         reload()
     }
 
@@ -141,7 +150,7 @@ final class InboxModel: ObservableObject {
     }
 
     func delete(_ item: InboxItem) {
-        try? InboxStore.append([.delete(item.id)])
+        try? db?.delete(item.id)
         poll()
     }
 

@@ -49,10 +49,9 @@ final class InboxTests: XCTestCase {
         XCTAssertFalse(Inbox.becameActionable(item("a", .replied), old: nil))
     }
 
-    func testNewestFirstAndOldItemsExpire() {
+    func testNewestFirst() {
         let items = [item("old", .done, at: -40 * 86400), item("a", .draft, at: 10), item("b", .replied, at: 20)]
         XCTAssertEqual(Inbox.sorted(items).map(\.id), ["b", "a", "old"])
-        XCTAssertEqual(Inbox.retained(items, now: t0).map(\.id), ["a", "b"])
     }
 
     func testResponsesTellTheSessionWhatToDo() {
