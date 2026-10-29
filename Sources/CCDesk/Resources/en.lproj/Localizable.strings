@@ -769,6 +769,9 @@
 "tasks.log" = "Output";
 "tasks.log.help" = "Open the output of each run of this task";
 "tasks.field.backgroundNote" = "Claude tasks run in the background (claude -p): no session window, and they never stop to wait for you (including the folder trust check on the first run); actions outside the allowed list are denied automatically. Results and things that need you go to the inbox, and each run's output is under Output in the task list. If the previous run is still going when the next one is due, that run is skipped.";
+"tasks.field.model" = "Model";
+"tasks.field.model.default" = "Same as Claude's setting";
+"tasks.field.modelNote" = "Sonnet or Haiku saves a lot of usage for checks that run every few minutes; use Opus for deep investigation or long writing.";
 "tasks.error.timeout" = "Stopped after running for more than %d minutes";
 "tasks.error.run" = "The run failed (exit %d): %@";
 "tasks.runNow" = "Run Now";

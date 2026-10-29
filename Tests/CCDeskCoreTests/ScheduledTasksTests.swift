@@ -110,6 +110,12 @@ final class ScheduledTasksTests: XCTestCase {
         XCTAssertEqual(Array(ScheduledTasks.backgroundArguments(for: t, prompt: "回复", session: .resume("S1")).prefix(4)),
                        ["-p", "回复", "--resume", "S1"])
         XCTAssertTrue(ScheduledTasks.runsInBackground(t))
+        var cheap = t
+        cheap.model = " sonnet "
+        XCTAssertEqual(Array(ScheduledTasks.backgroundArguments(for: cheap, prompt: "p", session: .new("S")).suffix(4)),
+                       ["--model", "sonnet", "--settings", #"{"permissions":{"allow":["Bash(git log:*)","Edit(./**)"]}}"#])
+        XCTAssertFalse(ScheduledTasks.backgroundArguments(for: t, prompt: "p", session: .new("S")).contains("--model"),
+                       "没选模型时跟 Claude 自己的设置")
 
         let env = ScheduledTasks.backgroundEnvironment(for: t, sessionID: "S1", base: ["HOME": "/h", "PATH": "/usr/bin",
                                                                                       "CC_DESK_TERMINAL_ID": "T"],
