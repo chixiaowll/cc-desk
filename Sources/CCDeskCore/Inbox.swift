@@ -49,7 +49,7 @@ public struct InboxItem: Codable, Equatable, Identifiable, Sendable {
 }
 
 public enum Inbox {
-    /// 只追加的日志里的一行：写入（整条，同 id 覆盖）、删除，或一次性提醒（`ccdesk notify`，不进列表）。
+    /// 旧版日志里的一行：写入（整条，同 id 覆盖）、删除，或一次性提醒（只用来导入旧数据）。
     public struct Record: Codable, Equatable, Sendable {
         public enum Op: String, Codable, Sendable { case upsert, delete, notify }
         public var op: Op
@@ -78,9 +78,7 @@ public enum Inbox {
         }
     }
 
-    /// 保留 30 天（按最后更新时间）。
-    public static let retention: TimeInterval = 30 * 86400
-
+    /// 旧版的日志（只追加的 JSON 行）；现在存在数据库里（`InboxDatabase`），旧日志第一次打开时导入。
     public static let defaultLog = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".cc-desk/inbox.jsonl")
 
     static let encoder: JSONEncoder = {
@@ -168,10 +166,5 @@ public enum Inbox {
     /// 列表顺序：最近更新的在前。
     public static func sorted(_ items: [InboxItem]) -> [InboxItem] {
         items.sorted { $0.updatedAt != $1.updatedAt ? $0.updatedAt > $1.updatedAt : $0.id < $1.id }
-    }
-
-    /// 整理日志时留下的：最近 `retention` 内更新过的。
-    public static func retained(_ items: [InboxItem], now: Date = Date()) -> [InboxItem] {
-        items.filter { now.timeIntervalSince($0.updatedAt) < retention }
     }
 }

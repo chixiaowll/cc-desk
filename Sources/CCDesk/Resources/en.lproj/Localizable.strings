@@ -860,3 +860,6 @@
 "tasks.field.reuseNote" = "At each run the prompt goes into that session if it is idle, and the run is skipped if it is busy; a new session opens if it was closed. On by default for interval tasks.";
 "tasks.schedule.interval" = "Daily %@ every %d min";
 "tasks.schedule.intervalWeekdays" = "Weekdays %@ every %d min";
+"inbox.search.placeholder" = "Search all history (titles, details, replies)";
+"inbox.search.count" = "%d found in all history";
+"inbox.search.none" = "Nothing found";

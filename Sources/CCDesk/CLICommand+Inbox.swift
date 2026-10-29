@@ -42,24 +42,42 @@ extension CLICommand {
 
     static func inbox(_ args: [String]) -> Int32 {
         guard let command = args.first, let options = Options(Array(args.dropFirst())) else { return fail() }
+        let db: InboxDatabase
+        do {
+            db = try InboxStore.open()
+        } catch {
+            return fail("cannot open the inbox: \(error)")
+        }
         switch command {
-        case "add": return inboxWrite(options, id: options.values["--id"], isAdd: true)
-        case "update": return inboxWrite(options, id: options.positional.first ?? options.values["--id"], isAdd: false)
+        case "add": return inboxWrite(db, options, id: options.values["--id"], isAdd: true)
+        case "update": return inboxWrite(db, options, id: options.positional.first ?? options.values["--id"], isAdd: false)
         case "get":
-            guard let id = options.positional.first, let item = InboxStore.items()[id] else { return fail("no such item") }
+            guard let id = options.positional.first, let item = db.item(id) else { return fail("no such item") }
             print(options.flags.contains("--json") ? json(item) : describe(item))
             return 0
-        case "list":
-            var items = Inbox.sorted(Array(InboxStore.items().values))
-            if let status = options.values["--status"] {
-                guard let s = InboxItem.Status(rawValue: status) else { return fail("unknown status \(status)") }
-                items = items.filter { $0.status == s }
+        case "list", "search":
+            var status: InboxItem.Status?
+            if let raw = options.values["--status"] {
+                guard let s = InboxItem.Status(rawValue: raw) else { return fail("unknown status \(raw)") }
+                status = s
             }
-            if let source = options.values["--source"] { items = items.filter { $0.source == source } }
-            if let since = options.values["--since"] {
-                guard let day = parse(since) else { return fail("bad date \(since)") }
-                items = items.filter { $0.updatedAt >= day }
+            var since: Date?
+            if let raw = options.values["--since"] {
+                guard let day = parse(raw) else { return fail("bad date \(raw)") }
+                since = day
             }
+            var items: [InboxItem]
+            if command == "search" {
+                guard !options.positional.isEmpty else { return fail("missing search words") }
+                let source = options.values["--source"]
+                items = db.search(options.positional.joined(separator: " "), limit: 500).filter { item in
+                    (status.map { item.status == $0 } ?? true) && (since.map { item.updatedAt >= $0 } ?? true)
+                        && (source.map { item.source == $0 } ?? true)
+                }
+            } else {
+                items = db.list(status: status, source: options.values["--source"], since: since)
+            }
+            if let limit = options.values["--limit"].flatMap(Int.init) { items = Array(items.prefix(limit)) }
             if options.flags.contains("--json") {
                 print(json(items))
             } else {
@@ -71,9 +89,9 @@ extension CLICommand {
         }
     }
 
-    private static func inboxWrite(_ options: Options, id: String?, isAdd: Bool) -> Int32 {
+    private static func inboxWrite(_ db: InboxDatabase, _ options: Options, id: String?, isAdd: Bool) -> Int32 {
         guard let id, !id.isEmpty else { return fail("missing id") }
-        let existing = InboxStore.items()[id]
+        let existing = db.item(id)
         guard isAdd || existing != nil else { return fail("no such item \(id)") }
         var status = existing?.status ?? .needsYou
         if let raw = options.values["--status"] {
@@ -92,13 +110,12 @@ extension CLICommand {
                             source: options.values["--source"] ?? (existing == nil ? env["CC_DESK_TASK"] ?? "agent" : ""),
                             status: status, title: title, body: (body ?? nil) ?? "", reply: reply ?? nil,
                             link: options.values["--link"], terminalID: env["CC_DESK_TERMINAL_ID"], createdAt: now)
-        let item = Inbox.merged(new, over: existing)
         do {
-            try InboxStore.append([.upsert(item)])
+            let item = try db.save(new)
+            print(options.flags.contains("--json") ? json(item) : item.id)
         } catch {
-            return fail("cannot write the inbox: \(error.localizedDescription)")
+            return fail("cannot write the inbox: \(error)")
         }
-        print(options.flags.contains("--json") ? json(item) : item.id)
         return 0
     }
 
@@ -108,9 +125,9 @@ extension CLICommand {
                                   link: options.values["--link"],
                                   terminalID: ProcessInfo.processInfo.environment["CC_DESK_TERMINAL_ID"])
         do {
-            try InboxStore.append([.notify(notice)])
+            try InboxStore.open().addNotice(notice)
         } catch {
-            return fail("cannot write the inbox: \(error.localizedDescription)")
+            return fail("cannot write the inbox: \(error)")
         }
         return 0
     }
