@@ -2,8 +2,9 @@ import AppKit
 import CCDeskCore
 
 /// Claude 的定时任务在后台跑（设计 §38）：`claude -p`，不开交互式会话，不会卡在信任文件夹、等批准之类的确认上。
-/// 同一个任务同时只跑一轮：到点时上一轮还在跑就跳过。你在收件箱里对某一条说的话（批准的回复、要它改草稿、问它问题）
-/// 接着排查那一条的会话做（`--resume`），不用等别的轮次；只有那个会话正在跑时排在它后面。它的回答回到收件箱的对话里。
+/// 复用会话的任务（按间隔的默认）是一个常驻的会话：每一轮、你在收件箱里对它写的条目说的话，都接着这同一个会话做
+/// （`--resume`），它记得处理过什么，每轮只看新的；那个会话找不到了就新开一个并记下。不复用的每轮开一个新会话，
+/// 你的话接着写那一条的会话做。同一个会话同时只跑一个：到点时它还在忙就跳过这一轮，你的话排在后面。它的回答回到收件箱的对话里。
 /// 每次的结果追加到 `~/.cc-desk/task-logs/<任务 id>.log`；一轮出错（含超时）往收件箱写一条「需要你」。
 extension TaskScheduler {
     struct BackgroundJob {
@@ -34,12 +35,18 @@ extension TaskScheduler {
 
     static func logURL(_ task: UUID) -> URL { logDirectory.appendingPathComponent("\(task.uuidString).log") }
 
-    /// 到点 / 立即运行 / 补跑的一轮：开一个新会话。
+    /// 到点 / 立即运行 / 补跑的一轮：复用会话的接着它的常驻会话做，否则开一个新会话。
     func runRound(_ task: ScheduledTask, prompt: String, reason: String) {
         var interval = false
         if case .interval = task.schedule { interval = true }
-        runInBackground(task, BackgroundJob(prompt: prompt, session: .new(UUID().uuidString), reason: reason,
+        runInBackground(task, BackgroundJob(prompt: prompt, session: Self.roundSession(task), reason: reason,
                                             reportsResult: !interval, itemID: nil))
+    }
+
+    /// 复用会话的任务的常驻会话（还没有就新开一个）；不复用的每轮新开。
+    static func roundSession(_ task: ScheduledTask) -> ScheduledTasks.BackgroundSession {
+        if task.reusesSession, let id = task.session, UUID(uuidString: id) != nil { return .resume(id) }
+        return .new(UUID().uuidString)
     }
 
     /// 这一条是后台任务写的、能把你的处理交给它。
@@ -50,7 +57,9 @@ extension TaskScheduler {
     /// 把你对这一条说的话交给写它的后台任务：接着排查它的那个会话做（找不到那个会话就新开一个）。nil：不是后台任务写的。
     func handOff(_ item: InboxItem, message: String) -> HandOff? {
         guard let task = backgroundTask(for: item) else { return nil }
-        let session: ScheduledTasks.BackgroundSession = item.sessionID.map { .resume($0) } ?? .new(UUID().uuidString)
+        // 常驻会话的任务都交给那一个会话（它记得这一条）；否则接着写这一条的会话。
+        let sessionID = task.reusesSession ? (task.session ?? item.sessionID) : item.sessionID
+        let session: ScheduledTasks.BackgroundSession = sessionID.map { .resume($0) } ?? .new(UUID().uuidString)
         let busy = activeSessions.contains(session.id)
         runInBackground(task, BackgroundJob(prompt: message, session: session, reason: "inbox \(item.id)",
                                             reportsResult: false, itemID: item.id))
@@ -65,7 +74,7 @@ extension TaskScheduler {
 
     func runInBackground(_ task: ScheduledTask, _ job: BackgroundJob) {
         if job.itemID == nil {
-            guard running[task.id] == nil else {
+            guard running[task.id] == nil, !activeSessions.contains(job.session.id) else {
                 AssistantDiag.log("tasks: \"\(task.name)\" skipped (\(job.reason)): still running")
                 return
             }
@@ -124,6 +133,11 @@ extension TaskScheduler {
     private func finished(_ task: ScheduledTask, _ job: BackgroundJob, _ outcome: BackgroundOutcome) {
         activeSessions.remove(job.session.id)
         if job.itemID == nil { running[task.id] = nil }
+        // 常驻会话换了（原来的找不到，新开了一个）：记下新的。
+        if let current = tasks.first(where: { $0.id == task.id }), current.reusesSession, outcome.status == 0,
+           current.session != outcome.session, job.itemID == nil || current.session == job.session.id || current.session == nil {
+            setBackgroundSession(task.id, outcome.session)
+        }
         let result = ScheduledTasks.BackgroundResult.parse(outcome.output)
         Self.appendLog(task, job, outcome, result)
         let failed = outcome.failure != nil || outcome.status != 0 || result?.isError == true
@@ -144,6 +158,7 @@ extension TaskScheduler {
                                            sessionID: result?.sessionID ?? outcome.session))
             }
         }
+        if pendingNotices[task.id] != nil { scheduleNoticeRun(task.id, after: 2) }
         if var queue = pending[job.session.id], !queue.isEmpty {
             let next = queue.removeFirst()
             pending[job.session.id] = queue.isEmpty ? nil : queue

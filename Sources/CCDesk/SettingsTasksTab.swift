@@ -87,7 +87,11 @@ private struct TaskRow: View {
                 .help(L("tasks.enabled.help"))
             VStack(alignment: .leading, spacing: 2) {
                 Text(task.name).uiFont(size: 13, weight: .medium)
-                Text("\(TaskText.schedule(task.schedule)) · \(task.agent.displayName) · \(task.directory)")
+                Text(([TaskText.schedule(task.schedule)]
+                      + [(task.notifyApps ?? []).isEmpty ? nil
+                         : L("tasks.trigger.summary", (task.notifyApps ?? []).map(TaskScheduler.appName).joined(separator: "、"))]
+                        .compactMap { $0 }
+                      + [task.agent.displayName, task.directory]).joined(separator: " · "))
                     .uiFont(size: 11)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -125,6 +129,8 @@ private struct TaskEditor: View {
     @ObservedObject var scheduler: TaskScheduler
     @Environment(\.dismiss) private var dismiss
     @State private var toolsText: String
+    /// 这台 Mac 上收到过通知的 App（通知触发里选）。
+    @State private var notifyingApps: [String] = []
     @State private var environmentText: String
     @State private var backfillFrom = Calendar.current.date(byAdding: .day, value: -7, to: Date()) ?? Date()
     @State private var backfillTo = Calendar.current.date(byAdding: .day, value: -1, to: Date()) ?? Date()
@@ -163,14 +169,32 @@ private struct TaskEditor: View {
                         DatePicker(L("tasks.field.to"), selection: windowTime(\.to), displayedComponents: .hourAndMinute)
                         Toggle(L("tasks.field.weekdaysOnly"), isOn: weekdaysOnly)
                     }
+                    VStack(alignment: .leading, spacing: 4) {
+                        Toggle(L("tasks.field.reuse"), isOn: reuse)
+                        SettingsNote(text: ScheduledTasks.runsInBackground(task) ? L("tasks.field.reuseNote.background")
+                                                                                 : L("tasks.field.reuseNote"))
+                    }
                     if ScheduledTasks.runsInBackground(task) {
                         SettingsNote(text: L("tasks.field.backgroundNote"))
-                    } else {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Toggle(L("tasks.field.reuse"), isOn: reuse)
-                            SettingsNote(text: L("tasks.field.reuseNote"))
-                        }
                     }
+                }
+                if ScheduledTasks.runsInBackground(task) {
+                    Section(L("tasks.trigger.title")) {
+                        Toggle(L("tasks.trigger.toggle"), isOn: notifyOn)
+                        if task.notifyApps != nil {
+                            let apps = Array(Set(notifyingApps + (task.notifyApps ?? []))).sorted {
+                                TaskScheduler.appName($0).localizedStandardCompare(TaskScheduler.appName($1)) == .orderedAscending
+                            }
+                            if apps.isEmpty {
+                                SettingsNote(text: L("tasks.trigger.none"))
+                            }
+                            ForEach(apps, id: \.self) { app in
+                                Toggle(TaskScheduler.appName(app), isOn: notifyApp(app))
+                            }
+                        }
+                        SettingsNote(text: L("tasks.trigger.note"))
+                    }
+                    .onAppear { TaskScheduler.notifyingApps { notifyingApps = $0 } }
                 }
                 Section {
                     Picker(L("tasks.field.agent"), selection: $task.agent) {
@@ -340,6 +364,20 @@ private struct TaskEditor: View {
 
     private var every: Binding<Int> {
         Binding(get: { window.every }, set: { value in setWindow { $0.every = max(1, value) } })
+    }
+
+    /// 打开通知触发：先是一个空的选择（nil = 关）。
+    private var notifyOn: Binding<Bool> {
+        Binding(get: { task.notifyApps != nil }, set: { task.notifyApps = $0 ? (task.notifyApps ?? []) : nil })
+    }
+
+    private func notifyApp(_ app: String) -> Binding<Bool> {
+        Binding(get: { task.notifyApps?.contains(app) == true }, set: { on in
+            var apps = task.notifyApps ?? []
+            apps.removeAll { $0 == app }
+            if on { apps.append(app) }
+            task.notifyApps = apps
+        })
     }
 
     private var reuse: Binding<Bool> {
