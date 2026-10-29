@@ -831,6 +831,7 @@
 "inbox.source.all" = "全部来源";
 "inbox.via" = "由 %@ 整理";
 "inbox.chat.title" = "和它对话";
+"inbox.chat.with" = "和 %@ 对话（它记得这一条查过什么，回车发送）";
 "inbox.chat.you" = "你";
 "inbox.chat.error" = "没能完成";
 "inbox.chat.placeholder" = "跟它说：改得简短些、语气客气点、再查一下 10 点后的日志、为什么这么答……";

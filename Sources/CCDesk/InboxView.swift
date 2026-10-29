@@ -260,13 +260,18 @@ private struct InboxDetail: View {
 
     /// 跟它说话：改草稿、补查、问它为什么这么答……（回车发送）。
     private var chatInput: some View {
-        HStack(alignment: .bottom, spacing: 8) {
-            TextField(L("inbox.chat.placeholder"), text: $instruction, axis: .vertical)
-                .lineLimit(1...4)
-                .textFieldStyle(.roundedBorder)
-                .onSubmit(sendInstruction)
-            Button(L("inbox.chat.send"), action: sendInstruction)
-                .disabled(instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        VStack(alignment: .leading, spacing: 6) {
+            Label(L("inbox.chat.with", item.source), systemImage: "bubble.left.and.bubble.right")
+                .uiFont(size: 12, weight: .semibold)
+                .foregroundStyle(theme.fg2)
+            HStack(alignment: .bottom, spacing: 8) {
+                TextField(L("inbox.chat.placeholder"), text: $instruction, axis: .vertical)
+                    .lineLimit(1...4)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit(sendInstruction)
+                Button(L("inbox.chat.send"), action: sendInstruction)
+                    .disabled(instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
         }
     }
 

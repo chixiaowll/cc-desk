@@ -831,6 +831,7 @@
 "inbox.source.all" = "All Sources";
 "inbox.via" = "via %@";
 "inbox.chat.title" = "Conversation";
+"inbox.chat.with" = "Talk to %@ (it remembers what it found for this item; press Return to send)";
 "inbox.chat.you" = "You";
 "inbox.chat.error" = "Didn't finish";
 "inbox.chat.placeholder" = "Tell it: make it shorter, more polite, check the logs after 10:00, why this answer…";
