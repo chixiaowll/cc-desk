@@ -93,6 +93,19 @@ final class PhonePushCenter {
         }
     }
 
+    /// 收件箱里新的「待审批 / 需要你决定」、`ccdesk notify`（设计 §39）：和等批准一样看推送时机（离开时 / 总是），
+    /// 同一个 key 两分钟内只推一次。
+    func notice(_ message: PushMessage, key: String) {
+        let settings = PushSettings.load()
+        guard settings.provider != .none else { return }
+        guard PushPolicy.shouldPush(.needsInput, settings: settings, presence: PresenceProbe.current()) else {
+            AssistantDiag.log("push skipped kind=notice condition=\(settings.condition.rawValue)")
+            return
+        }
+        guard limiter.admit(key: "notice|\(key)", now: Date(), interval: 120) else { return }
+        send(message, settings: settings) { _ in }
+    }
+
     /// 设置里的「发送测试推送」：不看推送时机与限流，结果在主线程回调。
     func sendTest(completion: @escaping (Outcome) -> Void) {
         send(.test(), settings: PushSettings.load(), completion: completion)

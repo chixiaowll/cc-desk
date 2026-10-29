@@ -221,6 +221,7 @@ extension AppModel {
         push.handle(routes.push, rows: rows, presence: presence)
         if newlyUnread { rebuildGroups() }
         work.observe(events: events, rows: rows)
+        scheduler.observe(events: events, rows: rows)
         if events.contains(where: { $0.kind == .finished }) {
             usageRefresher.refresh(fetchedAt: claudeUsage?.fetchedAt, reason: .taskFinished) { [weak self] in self?.refreshUsage() }
         }

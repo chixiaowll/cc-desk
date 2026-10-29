@@ -5,6 +5,8 @@ import CCDeskCore
 
 final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     var onOpen: ((String) -> Void)?
+    /// 点开收件箱的提醒：参数是条目 id（空串 = 只打开收件箱）。
+    var onOpenInbox: ((String) -> Void)?
     /// 等批准通知上的按钮：(会话 key, 发通知时的等待原因, 这次等待的编号, true = 批准 / false = 拒绝)，在主线程回调。
     var onApproval: ((String, String?, Int?, Bool) -> Void)?
     /// 内嵌会话等批准通知的类别（带「批准 / 拒绝」按钮）；外部终端的通知不设类别，没有按钮。
@@ -74,6 +76,17 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
     }
 
+    /// 收件箱的提醒（设计 §39）：点开打开收件箱并选中这一条（itemID 为 nil 时只打开收件箱）。
+    func postInbox(title: String, body: String, itemID: String?) {
+        guard available else { return }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        content.userInfo = ["inbox": itemID ?? ""]
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+    }
+
     /// 移除某个会话已送达的等批准通知（已在通知上处理过，旧的那几条不再有意义）。
     func removeDelivered(sessionKey: String) {
         guard available else { return }
@@ -139,6 +152,12 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         let info = response.notification.request.content.userInfo
+        if let inboxID = info["inbox"] as? String {
+            if response.actionIdentifier == UNNotificationDefaultActionIdentifier {
+                DispatchQueue.main.async { self.onOpenInbox?(inboxID) }
+            }
+            return completionHandler()
+        }
         guard let key = info["sessionKey"] as? String else { return completionHandler() }
         let reason = info["reason"] as? String
         let episode = info["episode"] as? Int

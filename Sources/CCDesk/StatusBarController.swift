@@ -115,6 +115,9 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         menu.addItem(actionItem(L("statusMenu.showMainWindow"), #selector(showMainWindow),
                                 hotkey: hotkeys.activeHotkey(for: .toggleMainWindow)))
         menu.addItem(actionItem(L("statusMenu.newSession"), #selector(newSession)))
+        let attention = model.inbox.attentionCount
+        menu.addItem(actionItem(attention > 0 ? L("statusMenu.inbox.count", attention) : L("statusMenu.inbox"),
+                                #selector(openInbox)))
         menu.addItem(tasksItem())
         let conversation = actionItem(L("menu.conversationMode"), #selector(toggleConversation),
                                       hotkey: hotkeys.activeHotkey(for: .toggleConversation))
@@ -230,6 +233,7 @@ final class StatusBarController: NSObject, NSMenuDelegate {
         model.scheduler.runNow(id)
     }
     @objc private func openTaskSettings() { SettingsOpener.open(.tasks) }
+    @objc private func openInbox() { model.inbox.showWindow() }
 
     /// 「定时任务」子菜单：每个任务一项「立即运行」，最后是「管理定时任务…」。
     private func tasksItem() -> NSMenuItem {

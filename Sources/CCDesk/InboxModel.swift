@@ -1,0 +1,197 @@
+import AppKit
+import SwiftUI
+import CCDeskCore
+
+/// 收件箱（设计 §39）：每 2 秒读一次日志里新写的记录；新的「待审批 / 需要你决定」弹通知并推送到手机。你的处理（批准回复、
+/// 改过再回复、指示）转交给写入那一条的会话，由它去真正回复；「不回复 / 标记已处理」只改本地状态。只在主线程使用。
+final class InboxModel: ObservableObject {
+    enum Filter: String, CaseIterable {
+        /// 要你出手的：待审批、需要你决定，以及等批准的会话。
+        case attention
+        case replied, skipped, all
+    }
+
+    @Published private(set) var items: [InboxItem] = []
+    @Published var filter: Filter = .attention
+    @Published var source: String?
+    @Published var selection: String?
+    /// 已经转交给会话、等它处理的条目（这次运行期间）。
+    @Published private(set) var handedOff: [String: Date] = [:]
+
+    weak var model: AppModel?
+    private var byID: [String: InboxItem] = [:]
+    private var offset: UInt64 = 0
+    private var timer: Timer?
+    private var window: NSWindow?
+
+    var attentionCount: Int { items.filter { Inbox.needsAttention($0.status) }.count }
+    var sources: [String] { Array(Set(items.map(\.source))).sorted() }
+
+    func start() {
+        DispatchQueue.global(qos: .utility).async {
+            InboxStore.compact()
+            DispatchQueue.main.async { [weak self] in
+                self?.reload()
+                self?.startPolling()
+            }
+        }
+    }
+
+    private func startPolling() {
+        guard timer == nil else { return }
+        let t = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.poll() }
+        t.tolerance = 0.5
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+    }
+
+    /// 从头读一遍（启动时、日志被整理过时）：不提醒已经在的。
+    private func reload() {
+        byID = InboxStore.items()
+        offset = UInt64((try? FileManager.default.attributesOfItem(atPath: InboxStore.log.path)[.size] as? NSNumber)?
+            .uint64Value ?? 0)
+        publish()
+    }
+
+    private func poll() {
+        guard let (records, end) = InboxStore.records(from: offset) else { return reload() }
+        offset = end
+        guard !records.isEmpty else { return }
+        for record in records {
+            switch record.op {
+            case .upsert:
+                guard let item = record.item else { continue }
+                let old = byID[item.id]
+                byID[item.id] = item
+                if Inbox.becameActionable(item, old: old) { remind(item) }
+                if item.status != old?.status { handedOff[item.id] = nil }
+            case .delete:
+                if let id = record.id { byID[id] = nil }
+            case .notify:
+                if let notice = record.notice, Date().timeIntervalSince(notice.at) < 600 { remind(notice) }
+            }
+        }
+        publish()
+    }
+
+    private func publish() {
+        items = Inbox.sorted(Array(byID.values))
+        if let selection, byID[selection] == nil, !selection.hasPrefix("session:") { self.selection = nil }
+    }
+
+    // MARK: 提醒
+
+    private func remind(_ item: InboxItem) {
+        let title = item.status == .draft ? L("inbox.notify.draft", item.source) : L("inbox.notify.needsYou", item.source)
+        model?.notifier.postInbox(title: title, body: item.title, itemID: item.id)
+        model?.push.notice(.notice(title: title, body: item.title, source: item.source, url: item.link), key: item.id)
+        AssistantDiag.log("inbox: \(item.status.rawValue) from \(item.source)")
+    }
+
+    private func remind(_ notice: Inbox.Notice) {
+        model?.notifier.postInbox(title: notice.title, body: notice.body, itemID: nil)
+        model?.push.notice(.notice(title: notice.title, body: notice.body, source: "CC Desk", url: notice.link),
+                           key: notice.title)
+    }
+
+    // MARK: 写入（CC Desk 自己的条目，如定时任务）
+
+    func add(_ item: InboxItem) {
+        do {
+            try InboxStore.append([.upsert(Inbox.merged(item, over: byID[item.id]))])
+        } catch {
+            AssistantDiag.log("inbox: write failed: \(error.localizedDescription)")
+        }
+        poll()
+    }
+
+    // MARK: 你的处理
+
+    /// 写入它的会话还在：可以把回复 / 指示交给它。
+    func canRespond(_ item: InboxItem) -> Bool {
+        assumeRespondable || terminal(for: item) != nil
+    }
+
+    /// 截图检查界面时（`--inbox-snapshot`）当作会话都还在。
+    var assumeRespondable = false
+
+    /// 截图检查界面时直接读一遍日志。
+    func loadForSnapshot() {
+        reload()
+    }
+
+    private func terminal(for item: InboxItem) -> EmbeddedTerminal? {
+        guard let id = item.terminalID.flatMap(UUID.init(uuidString:)) else { return nil }
+        return model?.pool.terminal(id)
+    }
+
+    /// 把回复（批准 / 改过的）或指示交给那个会话；它正忙时会排在它的输入队列里。
+    func respond(_ item: InboxItem, _ response: Inbox.Response) {
+        guard let terminal = terminal(for: item) else { return }
+        terminal.send(text: Inbox.message(response, for: item), submit: true)
+        handedOff[item.id] = Date()
+        AssistantDiag.log("inbox: handed \(response.isSend ? "reply" : "instruction") to session for \(item.source)")
+    }
+
+    func setStatus(_ item: InboxItem, _ status: InboxItem.Status) {
+        var updated = item
+        updated.status = status
+        updated.updatedAt = Date()
+        add(updated)
+    }
+
+    func delete(_ item: InboxItem) {
+        try? InboxStore.append([.delete(item.id)])
+        poll()
+    }
+
+    func open(_ item: InboxItem) {
+        guard let link = item.link, let url = URL(string: link) else { return }
+        NSWorkspace.shared.open(url)
+    }
+
+    /// 转到写入它的会话（主窗口里选中）。
+    func goToSession(_ item: InboxItem) {
+        guard let id = item.terminalID.flatMap(UUID.init(uuidString:)), let model, let row = model.row(forTerminal: id) else { return }
+        model.revealMainWindow?()
+        model.activateRevealing(row)
+    }
+
+    // MARK: 窗口
+
+    func showWindow(select id: String? = nil) {
+        if let id, !id.isEmpty {
+            selection = id
+            if let item = byID[id] { filter = Inbox.needsAttention(item.status) ? .attention : .all }
+        }
+        if let window {
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            window.makeKeyAndOrderFront(nil)
+        } else if let model {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 640),
+                                  styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                                  backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.isRestorable = false
+            window.tabbingMode = .disallowed
+            window.identifier = NSUserInterfaceItemIdentifier("inbox")
+            window.title = L("inbox.title")
+            window.minSize = NSSize(width: 760, height: 440)
+            let content = NSHostingView(rootView: InboxWindowContent(inbox: self, model: model).uiScaleRoot())
+            content.sizingOptions = []
+            window.contentView = content
+            if !window.setFrameUsingName("CCDeskInbox") { window.center() }
+            window.setFrameAutosaveName("CCDeskInbox")
+            self.window = window
+            window.makeKeyAndOrderFront(nil)
+        }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+}
+
+extension Inbox.Response {
+    var isSend: Bool {
+        if case .send = self { return true }
+        return false
+    }
+}

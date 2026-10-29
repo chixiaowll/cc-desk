@@ -22,30 +22,45 @@ final class ScheduledTasksTests: XCTestCase {
 
     func testDailyRunsOnceAfterTheSlot() {
         XCTAssertNil(ScheduledTasks.due(task(weekdays630, lastRun: "20261027"), now: at(28, 18, 29), calendar: calendar))
-        XCTAssertEqual(ScheduledTasks.due(task(weekdays630, lastRun: "20261027"), now: at(28, 18, 31), calendar: calendar), at(28, 0))
+        XCTAssertEqual(ScheduledTasks.due(task(weekdays630, lastRun: "20261027"), now: at(28, 18, 31), calendar: calendar)?.day, at(28, 0))
         XCTAssertNil(ScheduledTasks.due(task(weekdays630, lastRun: "20261028"), now: at(28, 21), calendar: calendar), "当天已运行")
         XCTAssertNil(ScheduledTasks.due(task(weekdays630, enabled: false), now: at(28, 19), calendar: calendar), "没打开")
     }
 
     func testDailyCatchesUpAMissedDayButNotOnFirstUse() {
-        XCTAssertEqual(ScheduledTasks.due(task(weekdays630, lastRun: "20261027"), now: at(29, 10), calendar: calendar), at(28, 0),
+        XCTAssertEqual(ScheduledTasks.due(task(weekdays630, lastRun: "20261027"), now: at(29, 10), calendar: calendar)?.day, at(28, 0),
                        "昨天错过了，今天没到点时补昨天")
         XCTAssertNil(ScheduledTasks.due(task(weekdays630), now: at(29, 10), calendar: calendar), "刚建好不补")
-        XCTAssertEqual(ScheduledTasks.due(task(weekdays630, lastRun: "20261029"), now: at(31, 19), calendar: calendar), at(30, 0),
+        XCTAssertEqual(ScheduledTasks.due(task(weekdays630, lastRun: "20261029"), now: at(31, 19), calendar: calendar)?.day, at(30, 0),
                        "周六不跑，但补上周五")
         let everyDay = ScheduledTask.Schedule.daily(minutes: 18 * 60 + 30, weekdaysOnly: false)
-        XCTAssertEqual(ScheduledTasks.due(task(everyDay, lastRun: "20261030"), now: at(31, 19), calendar: calendar), at(31, 0))
+        XCTAssertEqual(ScheduledTasks.due(task(everyDay, lastRun: "20261030"), now: at(31, 19), calendar: calendar)?.day, at(31, 0))
     }
 
     func testWeeklyRunsOnItsDayAndCatchesUpWithinAWeek() {
         XCTAssertNil(ScheduledTasks.due(task(friday1845), now: at(30, 18, 40), calendar: calendar))
-        XCTAssertEqual(ScheduledTasks.due(task(friday1845), now: at(30, 18, 50), calendar: calendar), at(30, 0))
+        XCTAssertEqual(ScheduledTasks.due(task(friday1845), now: at(30, 18, 50), calendar: calendar)?.day, at(30, 0))
         XCTAssertNil(ScheduledTasks.due(task(friday1845, lastRun: "20261030"), now: at(30, 20), calendar: calendar))
-        XCTAssertEqual(ScheduledTasks.due(task(friday1845, lastRun: "20261023"), now: at(2, 9, month: 11), calendar: calendar),
+        XCTAssertEqual(ScheduledTasks.due(task(friday1845, lastRun: "20261023"), now: at(2, 9, month: 11), calendar: calendar)?.day,
                        at(30, 0), "周五错过了，下周一补")
-        XCTAssertNil(ScheduledTasks.due(task(friday1845), now: at(2, 9, month: 11), calendar: calendar), "刚建好不补")
-        XCTAssertEqual(ScheduledTasks.due(task(friday1845, lastRun: "20261028"), now: at(30, 19), calendar: calendar), at(30, 0),
+        XCTAssertNil(ScheduledTasks.due(task(friday1845), now: at(2, 9, month: 11), calendar: calendar)?.day, "刚建好不补")
+        XCTAssertEqual(ScheduledTasks.due(task(friday1845, lastRun: "20261028"), now: at(30, 19), calendar: calendar)?.day, at(30, 0),
                        "周中手动跑过不影响周五按时跑")
+    }
+
+    func testIntervalRunsEachSlotOnceInsideTheWindow() {
+        let every5 = ScheduledTask.Schedule.interval(every: 5, from: 10 * 60, to: 19 * 60, weekdaysOnly: true)
+        XCTAssertNil(ScheduledTasks.due(task(every5), now: at(28, 9, 59), calendar: calendar), "时间段之前")
+        XCTAssertEqual(ScheduledTasks.due(task(every5), now: at(28, 10, 3), calendar: calendar)?.key, "202610281000")
+        XCTAssertNil(ScheduledTasks.due(task(every5, lastRun: "202610281000"), now: at(28, 10, 4), calendar: calendar), "同一个时段只跑一次")
+        XCTAssertEqual(ScheduledTasks.due(task(every5, lastRun: "202610281000"), now: at(28, 10, 5), calendar: calendar)?.key,
+                       "202610281005")
+        XCTAssertEqual(ScheduledTasks.due(task(every5, lastRun: "202610281000"), now: at(28, 11, 2), calendar: calendar)?.key,
+                       "202610281100", "错过的时段不补，直接跑当前这个")
+        XCTAssertNil(ScheduledTasks.due(task(every5), now: at(28, 19, 1), calendar: calendar), "时间段之后")
+        XCTAssertNil(ScheduledTasks.due(task(every5), now: at(31, 12), calendar: calendar), "周六")
+        XCTAssertTrue(task(every5).reusesSession, "按间隔的默认复用同一个会话")
+        XCTAssertFalse(task(weekdays630).reusesSession)
     }
 
     func testPlaceholdersAreFilledForTheRunDay() {
@@ -69,11 +84,11 @@ final class ScheduledTasksTests: XCTestCase {
         var t = ScheduledTask(name: "t", schedule: weekdays630, directory: "/w", agent: .claude, prompt: "p",
                               allowedTools: ["Bash(ccdesk:*)", "Edit(./**)"], environment: ["SOURCE": "cc desk", "bad name": "x"])
         let command = ScheduledTasks.command(for: t, prompt: "整理今天", binDirectory: "/b")
-        XCTAssertEqual(command, #"PATH="/b:$PATH" SOURCE='cc desk' claude '整理今天' --allowedTools 'Bash(ccdesk:*)' 'Edit(./**)'"#,
+        XCTAssertEqual(command, #"PATH="/b:$PATH" CC_DESK_TASK='t' SOURCE='cc desk' claude '整理今天' --allowedTools 'Bash(ccdesk:*)' 'Edit(./**)'"#,
                        "提示词在 --allowedTools 前面；不合法的环境变量名跳过")
         t.agent = .codex
         XCTAssertEqual(ScheduledTasks.command(for: t, prompt: "x", binDirectory: "/b"),
-                       #"PATH="/b:$PATH" SOURCE='cc desk' codex 'x'"#, "免确认的工具只对 Claude")
+                       #"PATH="/b:$PATH" CC_DESK_TASK='t' SOURCE='cc desk' codex 'x'"#, "免确认的工具只对 Claude")
     }
 
     func testTasksSurviveSavingAndLoading() throws {
@@ -84,6 +99,9 @@ final class ScheduledTasksTests: XCTestCase {
                                    environment: ["K": "V"])]
         try ScheduledTasks.save(tasks, to: url)
         XCTAssertEqual(ScheduledTasks.load(from: url), tasks)
+        let legacy = #"[{"agent":"claude","allowedTools":[],"directory":"/w","enabled":false,"environment":{},"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","name":"old","prompt":"p","schedule":{"daily":{"minutes":600,"weekdaysOnly":true}}}]"#
+        try Data(legacy.utf8).write(to: url)
+        XCTAssertEqual(ScheduledTasks.load(from: url).first?.name, "old", "旧版本存的任务（没有新字段）照样读得出")
         XCTAssertEqual(ScheduledTasks.load(from: url.appendingPathExtension("missing")), [])
     }
 

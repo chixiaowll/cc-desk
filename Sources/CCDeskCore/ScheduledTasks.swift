@@ -9,6 +9,8 @@ public struct ScheduledTask: Codable, Equatable, Identifiable, Sendable {
         case daily(minutes: Int, weekdaysOnly: Bool)
         /// 每周星期几（Calendar 的 weekday：1 = 周日 … 7 = 周六）几点。
         case weekly(weekday: Int, minutes: Int)
+        /// 在每天 from…to（从 0 点起的分钟数）之间每隔 every 分钟一次；weekdaysOnly 时只在周一到周五。
+        case interval(every: Int, from: Int, to: Int, weekdaysOnly: Bool)
     }
 
     public var id: UUID
@@ -24,12 +26,16 @@ public struct ScheduledTask: Codable, Equatable, Identifiable, Sendable {
     public var allowedTools: [String]
     /// 额外的环境变量。
     public var environment: [String: String]
-    /// 最近一次按时运行的是哪一天（`yyyyMMdd`）。
+    /// 最近一次按时运行的是哪一天（`yyyyMMdd`；按间隔的任务是那一个时段 `yyyyMMddHHmm`）。
     public var lastRun: String?
+    /// 每次都在同一个会话里接着做（nil = 按间隔的默认是，其余默认否）：会话空闲时把提示词发进去，忙时跳过这一次。
+    public var reuseSession: Bool?
+    /// 复用的那个会话（终端 id）。
+    public var session: String?
 
     public init(id: UUID = UUID(), name: String, enabled: Bool = false, schedule: Schedule, directory: String,
                 agent: AgentKind = .claude, prompt: String, allowedTools: [String] = [], environment: [String: String] = [:],
-                lastRun: String? = nil) {
+                lastRun: String? = nil, reuseSession: Bool? = nil, session: String? = nil) {
         self.id = id
         self.name = name
         self.enabled = enabled
@@ -40,6 +46,15 @@ public struct ScheduledTask: Codable, Equatable, Identifiable, Sendable {
         self.allowedTools = allowedTools
         self.environment = environment
         self.lastRun = lastRun
+        self.reuseSession = reuseSession
+        self.session = session
+    }
+
+    /// 是否在同一个会话里接着做（按间隔的任务默认是：每几分钟开一个新会话会把侧栏塞满）。
+    public var reusesSession: Bool {
+        if let reuseSession { return reuseSession }
+        if case .interval = schedule { return true }
+        return false
     }
 
     /// 展开 `~` 后的工作目录。
@@ -58,14 +73,35 @@ public enum ScheduledTasks {
         calendar.startOfDay(for: day).addingTimeInterval(TimeInterval(minutes * 60))
     }
 
-    /// 现在该替哪一天运行这个任务（nil = 不用），返回那一天的 0 点。
+    /// 一次运行：替哪一天（0 点，用来替换提示词里的日期）、记成哪个时段（`lastRun`）。
+    public struct Run: Equatable, Sendable {
+        public let day: Date
+        public let key: String
+    }
+
+    /// 现在该替哪一天运行这个任务（nil = 不用）。
     /// - 每天：今天到点且还没跑过 → 今天；今天还没到点、上一个该跑的日子错过了（App 没开 / 电脑睡着）→ 补那一天，
     ///   只往回找 3 天。
     /// - 每周：最近一个已到点的那天（7 天内）还没跑过 → 它。
+    /// - 按间隔：今天的时间段内，当前这个时段（from + k × every）还没跑过 → 它；不补错过的时段。
     /// 从没跑过（刚建好 / 刚打开）时不补过去的，等下一次到点。
-    public static func due(_ task: ScheduledTask, now: Date, calendar: Calendar = .current) -> Date? {
+    public static func due(_ task: ScheduledTask, now: Date, calendar: Calendar = .current) -> Run? {
         guard task.enabled else { return nil }
         let today = calendar.startOfDay(for: now)
+        if case .interval(let every, let from, let to, let weekdaysOnly) = task.schedule {
+            guard every > 0, !weekdaysOnly || isWorkday(today, calendar: calendar) else { return nil }
+            let c = calendar.dateComponents([.hour, .minute], from: now)
+            let minute = (c.hour ?? 0) * 60 + (c.minute ?? 0)
+            guard minute >= from, minute <= to else { return nil }
+            let slotMinute = from + (minute - from) / every * every
+            let key = Activity.dayKey(today, calendar: calendar) + String(format: "%02d%02d", slotMinute / 60, slotMinute % 60)
+            return task.lastRun == key ? nil : Run(day: today, key: key)
+        }
+        return dueDay(task, now: now, today: today, calendar: calendar)
+            .map { Run(day: $0, key: Activity.dayKey($0, calendar: calendar)) }
+    }
+
+    static func dueDay(_ task: ScheduledTask, now: Date, today: Date, calendar: Calendar) -> Date? {
         switch task.schedule {
         case .daily(let minutes, let weekdaysOnly):
             let eligible = { (day: Date) in !weekdaysOnly || isWorkday(day, calendar: calendar) }
@@ -88,6 +124,8 @@ public enum ScheduledTasks {
                 if task.lastRun == nil, back > 0 { return nil }
                 return day
             }
+            return nil
+        case .interval:
             return nil
         }
     }
@@ -130,12 +168,13 @@ public enum ScheduledTasks {
 
     // MARK: 启动命令
 
-    /// 在会话里执行的命令：`PATH` 里加上 `ccdesk` 所在目录、设好环境变量，再启动 agent（带第一句话；Claude 另带
-    /// `--allowedTools`，放在提示词后面，免得提示词被可变长参数吞掉）。环境变量名不合法的跳过。
+    /// 在会话里执行的命令：`PATH` 里加上 `ccdesk` 所在目录、`CC_DESK_TASK` 设成任务名（写收件箱时作来源）、设好其余
+    /// 环境变量，再启动 agent（带第一句话；Claude 另带 `--allowedTools`，放在提示词后面，免得提示词被可变长参数吞掉）。
+    /// 环境变量名不合法的跳过。
     public static func command(for task: ScheduledTask, prompt: String, binDirectory: String = "$HOME/.cc-desk/bin") -> String? {
         guard let launcher = AgentAdapters.adapter(for: task.agent) else { return nil }
-        var parts = ["PATH=\"\(binDirectory):$PATH\""]
-        for (key, value) in task.environment.sorted(by: { $0.key < $1.key }) where isEnvironmentName(key) {
+        var parts = ["PATH=\"\(binDirectory):$PATH\"", "CC_DESK_TASK=\(ShellQuote.quote(task.name))"]
+        for (key, value) in task.environment.sorted(by: { $0.key < $1.key }) where isEnvironmentName(key) && key != "CC_DESK_TASK" {
             parts.append("\(key)=\(ShellQuote.quote(value))")
         }
         var command = launcher.launchCommand(prompt: prompt)

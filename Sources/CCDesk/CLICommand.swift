@@ -1,23 +1,59 @@
 import Foundation
 import CCDeskCore
 
-/// `ccdesk activity`（设计 §38）：某一天（或一段日子）在各 agent 会话里做了什么，打印到标准输出后退出；不启动界面。
-/// App 启动时在 `~/.cc-desk/bin/ccdesk` 写一个小脚本转到 `CCDesk --activity`，定时任务的会话会把这个目录加进 PATH。
+/// `ccdesk` 命令（设计 §38 / §39），不启动界面，打印结果后退出。App 启动时在 `~/.cc-desk/bin/ccdesk` 写一个小脚本
+/// 转到 `CCDesk --cli`；定时任务的会话会把这个目录加进 PATH。
 ///
-///     ccdesk activity [--date 2026-10-28 | today | yesterday]      一天的完整记录（默认今天）
-///     ccdesk activity --from 2026-10-26 --to 2026-10-30 [--brief]  一段日子（--brief 只列会话标题和提交）
-///     … --json                                                     输出 JSON（逐个字段打码）
-enum ActivityCommand {
+///     ccdesk activity [--date 2026-10-28|today|yesterday] [--from … --to … [--brief]] [--json]   某天在各会话里做了什么
+///     ccdesk inbox add --id ID --title T [--status draft|needs-you|replied|skipped|done] [--source S]
+///                      [--body TEXT|--body-file F] [--reply TEXT|--reply-file F] [--link URL]  写一条（同 id 是更新）
+///     ccdesk inbox update ID [--status …] [--title …] [--body…] [--reply…] [--link …]           只改给出的字段
+///     ccdesk inbox get ID [--json] / ccdesk inbox list [--status S] [--source S] [--since DATE] [--json]
+///     ccdesk notify TITLE [BODY] [--link URL]                                                  提醒一下（通知 + 手机推送）
+/// `--body-file -` 从标准输入读。写入时自动带上所在的会话（`CC_DESK_TERMINAL_ID`）；来源默认是定时任务名（`CC_DESK_TASK`）。
+enum CLICommand {
     static let binDirectory = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".cc-desk/bin", isDirectory: true)
-    static let usage = "usage: ccdesk activity [--date YYYY-MM-DD|today|yesterday] [--from YYYY-MM-DD --to YYYY-MM-DD] [--brief] [--json]"
+    static let usage = """
+    usage: ccdesk activity [--date YYYY-MM-DD|today|yesterday] [--from YYYY-MM-DD --to YYYY-MM-DD] [--brief] [--json]
+           ccdesk inbox add --id ID --title TITLE [--status draft|needs-you|replied|skipped|done] [--source NAME]
+                            [--body TEXT | --body-file FILE] [--reply TEXT | --reply-file FILE] [--link URL] [--json]
+           ccdesk inbox update ID [--status S] [--title T] [--body…] [--reply…] [--link URL] [--json]
+           ccdesk inbox get ID [--json]
+           ccdesk inbox list [--status S] [--source NAME] [--since YYYY-MM-DD] [--json]
+           ccdesk notify TITLE [BODY] [--link URL]
+    """
 
     static func runIfRequested() {
         let args = Array(CommandLine.arguments.dropFirst())
-        guard let i = args.firstIndex(of: "--activity") else { return }
-        exit(run(Array(args[(i + 1)...])))
+        if let i = args.firstIndex(of: "--cli") {
+            let rest = Array(args[(i + 1)...])
+            exit(dispatch(rest))
+        }
+        // 旧的小脚本还会用 `--activity`。
+        if let i = args.firstIndex(of: "--activity") { exit(activity(Array(args[(i + 1)...]))) }
     }
 
-    static func run(_ args: [String]) -> Int32 {
+    static func dispatch(_ args: [String]) -> Int32 {
+        switch args.first {
+        case "activity": return activity(Array(args.dropFirst()))
+        case "inbox": return inbox(Array(args.dropFirst()))
+        case "notify": return notify(Array(args.dropFirst()))
+        case "-h", "--help", "help":
+            print(usage)
+            return 0
+        default:
+            return fail()
+        }
+    }
+
+    static func fail(_ message: String? = nil) -> Int32 {
+        FileHandle.standardError.write(Data(((message.map { "ccdesk: \($0)\n" } ?? "") + usage + "\n").utf8))
+        return 2
+    }
+
+    // MARK: activity
+
+    static func activity(_ args: [String]) -> Int32 {
         var date: Date?
         var from: Date?
         var to: Date?
@@ -37,20 +73,14 @@ enum ActivityCommand {
                 print(usage)
                 return 0
             default:
-                guard let d = parse(arg) else {
-                    FileHandle.standardError.write(Data((usage + "\n").utf8))
-                    return 2
-                }
+                guard let d = parse(arg) else { return fail("unknown argument \(arg)") }
                 date = d
             }
             i += 1
         }
         let days: [Date]
         if from != nil || to != nil {
-            guard let from, let to else {
-                FileHandle.standardError.write(Data((usage + "\n").utf8))
-                return 2
-            }
+            guard let from, let to else { return fail("--from and --to go together") }
             days = Activity.days(from: from, to: to, limit: 31)
         } else {
             days = [Calendar.current.startOfDay(for: date ?? Date())]
@@ -94,13 +124,8 @@ enum ActivityCommand {
         guard let exe = Bundle.main.executablePath else { return }
         let script = """
         #!/bin/sh
-        # 由 CC Desk 生成（设计 §38）：ccdesk activity … 查看某天在各 agent 会话里做了什么。
-        if [ "$1" = "activity" ]; then
-          shift
-          exec \(ShellQuote.quote(exe)) --activity "$@"
-        fi
-        echo \(ShellQuote.quote(usage)) >&2
-        exit 2
+        # 由 CC Desk 生成（设计 §38 / §39）：ccdesk activity | inbox | notify …，用法见 ccdesk --help。
+        exec \(ShellQuote.quote(exe)) --cli "$@"
 
         """
         let url = binDirectory.appendingPathComponent("ccdesk")

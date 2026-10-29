@@ -52,6 +52,7 @@ struct SidebarView: View {
                 Button { model.showHistoryPalette = true } label: { Image(systemName: "clock") }
                     .help(L("toolbar.history.help"))
             }
+            ToolbarItem { InboxToolbarButton(inbox: model.inbox, model: model) }
             ToolbarItem {
                 Button { model.skills.showWindow() } label: { Image(systemName: "books.vertical") }
                     .help(L("toolbar.skills.help"))

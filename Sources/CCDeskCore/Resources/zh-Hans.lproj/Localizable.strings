@@ -171,3 +171,7 @@
 "tasks.template.standup.name" = "站会摘要";
 "tasks.template.standup.folder" = "站会";
 "tasks.template.standup.prompt" = "运行 `ccdesk activity --date {{prev_workday}}`，看上一个工作日做了什么。整理成站会摘要：昨天做了什么、今天打算做什么（从没做完的事推断）、有什么卡住了，每部分不超过 3 条。存为当前目录下的 `站会-{{date}}.md`，并在会话里直接输出摘要。";
+
+/* 收件箱：转交给会话的话（设计 §39） */
+"inbox.message.send" = "[CC Desk 收件箱] 回复 id=%@：把下面这段原样回复到「%@」%@，不要改写、不要补充；发出后运行 `ccdesk inbox update %@ --status replied --reply-file <发出的内容>`。";
+"inbox.message.instruct" = "[CC Desk 收件箱] 指示 id=%@（「%@」）：按下面的话处理；有了新的拟回复就用 `ccdesk inbox update %@ --status draft --reply-file <拟回复>` 更新这一条，等我审批，不要直接发。";

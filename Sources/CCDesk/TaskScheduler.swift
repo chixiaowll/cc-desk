@@ -2,7 +2,8 @@ import Foundation
 import CCDeskCore
 
 /// 定时任务（设计 §38）：每分钟看一次哪个任务到点了，到点就在它的目录新开一个 agent 会话、发出提示词（不选中、不抢焦点，
-/// 像助手派出的任务一样出现在侧栏；完成 / 等批准时照常通知和推送）。也能立即运行、补跑过去的日子。只在主线程使用。
+/// 像助手派出的任务一样出现在侧栏；完成 / 等批准时照常通知和推送）。复用会话的任务把提示词发进同一个会话（它空闲时；
+/// 忙就跳过这一次）。也能立即运行、补跑过去的日子。新开会话的任务做完一轮、或没能启动时，往收件箱写一条。只在主线程使用。
 final class TaskScheduler: ObservableObject {
     @Published private(set) var tasks: [ScheduledTask] = []
     /// 各任务最近一次开出会话的时间（本次运行期间）。
@@ -13,6 +14,8 @@ final class TaskScheduler: ObservableObject {
     weak var model: AppModel?
     private let store: URL
     private var timer: Timer?
+    /// 新开的会话（终端 id）→ 哪个任务、何时开的：它第一次做完一轮时往收件箱写一条。
+    private var launched: [String: (task: UUID, at: Date)] = [:]
 
     init(store: URL = ScheduledTasks.defaultStore) {
         self.store = store
@@ -32,17 +35,17 @@ final class TaskScheduler: ObservableObject {
     /// 到点的任务各开一个会话。先记下「这一天跑过了」再启动，启动失败也不会每分钟重试。
     func check(now: Date = Date()) {
         for task in tasks {
-            guard let day = ScheduledTasks.due(task, now: now) else { continue }
-            setLastRun(task.id, Activity.dayKey(day))
-            launch(task, prompt: ScheduledTasks.render(task.prompt, day: day), reason: "scheduled \(Activity.dayKey(day))")
+            guard let run = ScheduledTasks.due(task, now: now) else { continue }
+            setLastRun(task.id, run.key)
+            launch(task, prompt: ScheduledTasks.render(task.prompt, day: run.day), reason: "scheduled \(run.key)")
         }
     }
 
-    /// 立即替今天运行一次（记作今天已运行，到点不再重复）。
+    /// 立即替今天运行一次（每天 / 每周的记作今天已运行，到点不再重复）。
     func runNow(_ id: UUID) {
         guard let task = tasks.first(where: { $0.id == id }) else { return }
         let today = Calendar.current.startOfDay(for: Date())
-        setLastRun(id, Activity.dayKey(today))
+        if case .interval = task.schedule {} else { setLastRun(id, Activity.dayKey(today)) }
         launch(task, prompt: ScheduledTasks.render(task.prompt, day: today), reason: "manual")
     }
 
@@ -80,6 +83,12 @@ final class TaskScheduler: ObservableObject {
         persist()
     }
 
+    private func setSession(_ id: UUID, _ terminal: UUID) {
+        guard let i = tasks.firstIndex(where: { $0.id == id }) else { return }
+        tasks[i].session = terminal.uuidString
+        persist()
+    }
+
     private func persist() {
         do {
             try ScheduledTasks.save(tasks, to: store)
@@ -101,18 +110,69 @@ final class TaskScheduler: ObservableObject {
         guard model.availability(of: task.agent) != .notInstalled else {
             return fail(task, L("tasks.error.agent", task.agent.displayName))
         }
+        if task.reusesSession, let id = task.session.flatMap(UUID.init(uuidString:)), let terminal = model.pool.terminal(id),
+           let row = model.row(forTerminal: id), row.session.kind == task.agent, row.session.status != .ended {
+            // 还在的会话：空闲就发进去，忙（在做上一轮 / 等批准）就跳过这一次。状态不明（可能已经回到 shell）也跳过，
+            // 免得把提示词当命令敲进 shell。
+            guard row.session.status == .idle else {
+                AssistantDiag.log("tasks: \"\(task.name)\" skipped (\(reason)): session is \(row.session.status)")
+                return
+            }
+            terminal.send(text: Self.singleLine(prompt), submit: true)
+            lastLaunch[task.id] = Date()
+            lastError[task.id] = nil
+            AssistantDiag.log("tasks: sent \"\(task.name)\" into its session (\(reason))")
+            return
+        }
         guard let command = ScheduledTasks.command(for: task, prompt: prompt),
-              model.newSession(cwd: directory, kind: task.agent, command: command, select: false) != nil else {
+              let terminal = model.newSession(cwd: directory, kind: task.agent, command: command, select: false) else {
             return fail(task, L("tasks.error.launch", task.agent.displayName))
         }
+        if task.reusesSession { setSession(task.id, terminal) } else { launched[terminal.uuidString] = (task.id, Date()) }
         lastLaunch[task.id] = Date()
         lastError[task.id] = nil
         AssistantDiag.log("tasks: launched \"\(task.name)\" (\(reason)) agent=\(task.agent.rawValue)")
     }
 
+    static func singleLine(_ text: String) -> String {
+        text.components(separatedBy: .newlines).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+    }
+
     private func fail(_ task: ScheduledTask, _ message: String) {
         lastError[task.id] = message
         AssistantDiag.log("tasks: \"\(task.name)\" not launched: \(message)")
-        model?.notifier.postNotice(title: L("tasks.notify.failed", task.name), body: message, sessionKey: nil)
+        model?.inbox.add(InboxItem(id: "task:\(task.id.uuidString):\(Activity.dayKey(Date()))", source: L("tasks.inbox.source"),
+                                   status: .needsYou, title: L("tasks.notify.failed", task.name), body: message))
+    }
+
+    // MARK: 做完一轮
+
+    /// 状态事件（轮询后调用）：新开会话的任务第一次做完一轮时，往收件箱写一条（附它最后说的话）。
+    func observe(events: [StatusEvent], rows: [SidebarRow]) {
+        guard !launched.isEmpty, let model else { return }
+        for event in events where event.kind == .finished {
+            guard let row = rows.first(where: { $0.id == event.sessionKey }),
+                  case .embedded(let terminal) = row.session.host,
+                  let entry = launched.removeValue(forKey: terminal.uuidString),
+                  let task = tasks.first(where: { $0.id == entry.task }) else { continue }
+            let id = "task:\(task.id.uuidString):\(Int(entry.at.timeIntervalSince1970))"
+            let base = InboxItem(id: id, source: L("tasks.inbox.source"), status: .done,
+                                 title: L("tasks.inbox.finished", task.name), terminalID: terminal.uuidString)
+            guard let sid = row.session.sessionID else {
+                model.inbox.add(base)
+                continue
+            }
+            model.locateTranscript(kind: row.session.kind, sessionID: sid) { [weak model] url in
+                var item = base
+                if let url {
+                    let entries = TurnDigest.entries(kind: row.session.kind, tail: TranscriptReader.readTail(url))
+                    for case .assistant(let text) in entries.reversed() {
+                        item.body = String(text.prefix(4000))
+                        break
+                    }
+                }
+                model?.inbox.add(item)
+            }
+        }
     }
 }
