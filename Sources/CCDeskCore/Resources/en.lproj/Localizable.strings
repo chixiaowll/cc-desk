@@ -173,8 +173,8 @@
 "tasks.template.standup.prompt" = "Run `ccdesk activity --date {{prev_workday}}` to see what was done on the previous workday. Turn it into standup notes: what I did yesterday, what I plan today (inferred from unfinished work), and blockers, at most 3 items each. Save as `standup-{{date}}.md` in the current folder and also print the notes in the session.";
 
 /* Inbox: messages handed to the session (design §39) */
-"inbox.message.send" = "[CC Desk inbox] reply id=%@: post the text below verbatim as the reply to \"%@\"%@ without rewording or adding anything; then run `ccdesk inbox update %@ --status replied --reply-file <the posted text>`.";
-"inbox.message.instruct" = "[CC Desk inbox] instruction id=%@ (\"%@\"): handle it as told below; when you have a new draft reply, update this item with `ccdesk inbox update %@ --status draft --reply-file <draft>` and wait for my approval instead of posting it.";
+"inbox.message.send" = "[CC Desk inbox] reply id=%@: post the text below verbatim as the reply to \"%@\"%@ without rewording or adding anything; then run `ccdesk inbox update %@ --status replied --reply-file <the posted text>` and tell me the result in one sentence.";
+"inbox.message.instruct" = "[CC Desk inbox] instruction id=%@ (\"%@\"): handle it as told below; when you have a new draft reply, update this item with `ccdesk inbox update %@ --status draft --reply-file <draft>` and wait for my approval instead of posting it. If I'm only asking a question, just answer it without changing the draft. End with a short direct answer to me (it is shown in the inbox conversation).";
 "inbox.platform.wechat" = "WeChat";
 "inbox.platform.wecom" = "WeCom";
 "inbox.platform.lark" = "Lark";

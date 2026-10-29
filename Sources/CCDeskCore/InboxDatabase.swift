@@ -37,6 +37,10 @@ public final class InboxDatabase {
               platform TEXT, conversation TEXT, sender TEXT, task_id TEXT, session_id TEXT);
             CREATE INDEX IF NOT EXISTS items_seq ON items(seq);
             CREATE INDEX IF NOT EXISTS items_updated ON items(updated_at);
+            CREATE TABLE IF NOT EXISTS messages (
+              id INTEGER PRIMARY KEY AUTOINCREMENT, item_id TEXT NOT NULL, role TEXT NOT NULL, text TEXT NOT NULL,
+              at REAL NOT NULL);
+            CREATE INDEX IF NOT EXISTS messages_item ON messages(item_id, id);
             CREATE TABLE IF NOT EXISTS notices (
               id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, body TEXT NOT NULL, link TEXT, terminal_id TEXT,
               at REAL NOT NULL);
@@ -78,6 +82,24 @@ public final class InboxDatabase {
         try transaction {
             try run("UPDATE items SET deleted = 1, seq = (SELECT COALESCE(MAX(seq), 0) + 1 FROM items) WHERE id = ?", [.text(id)])
         }
+    }
+
+    /// 记下对话里的一句，返回带 id 的。
+    @discardableResult
+    public func addMessage(_ message: InboxMessage) throws -> InboxMessage {
+        try run("INSERT INTO messages (item_id, role, text, at) VALUES (?, ?, ?, ?)",
+                [.text(message.itemID), .text(message.role.rawValue), .text(message.text), .real(message.at.timeIntervalSince1970)])
+        var saved = message
+        saved.id = sqlite3_last_insert_rowid(db)
+        return saved
+    }
+
+    /// 一条的对话（从早到晚）。
+    public func messages(for itemID: String) -> [InboxMessage] {
+        (try? query("SELECT id, item_id, role, text, at FROM messages WHERE item_id = ? ORDER BY id", [.text(itemID)]) { row in
+            InboxMessage(id: row.int(0), itemID: row.text(1) ?? "", role: InboxMessage.Role(rawValue: row.text(2) ?? "") ?? .agent,
+                         text: row.text(3) ?? "", at: Date(timeIntervalSince1970: row.real(4)))
+        }) ?? []
     }
 
     public func addNotice(_ notice: Inbox.Notice) throws {

@@ -830,6 +830,17 @@
 "inbox.source" = "来源";
 "inbox.source.all" = "全部来源";
 "inbox.via" = "由 %@ 整理";
+"inbox.chat.title" = "和它对话";
+"inbox.chat.you" = "你";
+"inbox.chat.error" = "没能完成";
+"inbox.chat.placeholder" = "跟它说：改得简短些、语气客气点、再查一下 10 点后的日志、为什么这么答……";
+"inbox.chat.send" = "发送";
+"inbox.chat.thinking" = "%@ 正在处理…";
+"inbox.chat.queued" = "%@ 这一轮还没跑完，跑完马上处理你的话…";
+"inbox.chat.approved" = "批准回复：\n%@";
+"inbox.chat.failed" = "没能完成：%@";
+"inbox.chat.empty" = "（处理完了，没有说什么）";
+"inbox.chat.notify" = "%@ 回复了你";
 "inbox.empty" = "这里还没有内容";
 "inbox.empty.attention" = "没有要你处理的事";
 "inbox.placeholder" = "选一条看详情";
@@ -846,8 +857,6 @@
 "inbox.action.approve" = "批准并回复";
 "inbox.action.sendEdited" = "按这段回复";
 "inbox.action.noReply" = "不回复";
-"inbox.action.instruct" = "发给它";
-"inbox.instruction.placeholder" = "给它的指示，比如：再查一下 10 点后的日志";
 "inbox.action.open" = "在原处打开";
 "inbox.action.goToSession" = "转到会话";
 "inbox.action.markDone" = "标记已处理";

@@ -25,6 +25,10 @@ final class InboxModel: ObservableObject {
     @Published private(set) var searchResults: [InboxItem] = []
     /// 已经转交给会话、等它处理的条目（这次运行期间）。
     @Published private(set) var handedOff: [String: Date] = [:]
+    /// 各条的对话（看过的才读进来）。
+    @Published private(set) var conversations: [String: [InboxMessage]] = [:]
+    /// 交给后台任务、还在等它回答的条目 → 是否排在别的处理后面。
+    @Published private(set) var awaiting: [String: Bool] = [:]
 
     weak var model: AppModel?
     private var db: InboxDatabase?
@@ -138,16 +142,60 @@ final class InboxModel: ObservableObject {
         return model?.pool.terminal(id)
     }
 
-    /// 把回复（批准 / 改过的）或指示交给那个会话；它正忙时会排在它的输入队列里（后台任务正在跑时排队）。
+    /// 把回复（批准 / 改过的）或你的话交给那个会话：开着的终端会话直接发进去（它正忙时排在它的输入队列里）；
+    /// 后台任务写的接着那个会话再跑一次，它的回答回到这一条的对话里。你说的也记进对话。
     func respond(_ item: InboxItem, _ response: Inbox.Response) {
         let text = Inbox.message(response, for: item)
         if let terminal = terminal(for: item) {
             terminal.send(text: text, submit: true)
-        } else if model?.scheduler.handOff(item, message: text) != true {
+        } else if let handOff = model?.scheduler.handOff(item, message: text) {
+            awaiting[item.id] = handOff == .queued
+        } else {
             return
+        }
+        switch response {
+        case .send(let reply): addMessage(InboxMessage(itemID: item.id, role: .you, text: L("inbox.chat.approved", reply)))
+        case .instruct(let words): addMessage(InboxMessage(itemID: item.id, role: .you, text: words))
         }
         handedOff[item.id] = Date()
         AssistantDiag.log("inbox: handed \(response.isSend ? "reply" : "instruction") to session for \(item.source)")
+    }
+
+    /// 这一条的对话（第一次看时从数据库读）。
+    func messages(for id: String) -> [InboxMessage] {
+        if let cached = conversations[id] { return cached }
+        let loaded = db?.messages(for: id) ?? []
+        DispatchQueue.main.async { [weak self] in
+            if self?.conversations[id] == nil { self?.conversations[id] = loaded }
+        }
+        return loaded
+    }
+
+    private func addMessage(_ message: InboxMessage) {
+        var saved = message
+        do {
+            if let db { saved = try db.addMessage(message) }
+        } catch {
+            AssistantDiag.log("inbox: cannot save a message: \(error)")
+        }
+        if conversations[message.itemID] != nil {
+            conversations[message.itemID]?.append(saved)
+        } else {
+            conversations[message.itemID] = db?.messages(for: message.itemID) ?? [saved]
+        }
+    }
+
+    /// 后台任务处理完你的话：回答记进对话；你没在看这一条时提醒一下。
+    func agentReplied(_ id: String, text: String, failed: Bool) {
+        awaiting[id] = nil
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        addMessage(InboxMessage(itemID: id, role: failed ? .error : .agent,
+                                text: failed ? L("inbox.chat.failed", body) : (body.isEmpty ? L("inbox.chat.empty") : body)))
+        poll()
+        let viewing = window?.isKeyWindow == true && selection == id
+        if !viewing, let item = byID[id] {
+            model?.notifier.postInbox(title: L("inbox.chat.notify", item.source), body: String(body.prefix(200)), itemID: id)
+        }
     }
 
     func setStatus(_ item: InboxItem, _ status: InboxItem.Status) {

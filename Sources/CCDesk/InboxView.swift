@@ -3,7 +3,7 @@ import AppKit
 import CCDeskCore
 
 /// 收件箱窗口（设计 §39）：左边列表（需要你 / 已回复 / 已跳过 / 全部，按来源（平台）筛选；「需要你」里还有等批准的会话），
-/// 右边详情（原消息与排查结论、拟回复可改、批准并回复 / 不回复、给它指示、在原处打开、转到会话）。
+/// 右边详情（原消息与排查结论、拟回复可改、批准并回复 / 不回复、和处理它的 agent 对话、在原处打开、转到会话）。
 struct InboxView: View {
     @ObservedObject var inbox: InboxModel
     /// 等批准的会话（「需要你」里一起列出）。
@@ -153,9 +153,11 @@ private struct InboxDetail: View {
 
     private var actionable: Bool { Inbox.needsAttention(item.status) }
     private var canRespond: Bool { inbox.canRespond(item) }
+    private var messages: [InboxMessage] { inbox.messages(for: item.id) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(item.title).uiFont(size: 16, weight: .semibold).foregroundStyle(theme.fg1).textSelection(.enabled)
@@ -179,13 +181,26 @@ private struct InboxDetail: View {
                             Text(sent).uiFont(size: 12.5).foregroundStyle(theme.fg1).textSelection(.enabled)
                         }
                     }
+                    if !messages.isEmpty || inbox.awaiting[item.id] != nil {
+                        conversation
+                    }
+                    Color.clear.frame(height: 1).id("end")
                 }
                 .padding(20)
+            }
+            .onChange(of: messages.count) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
+            .onChange(of: inbox.awaiting[item.id] != nil) { _, _ in withAnimation { proxy.scrollTo("end", anchor: .bottom) } }
             }
             if actionable {
                 theme.line.frame(height: 1)
                 responder
                     .padding(16)
+            }
+            if canRespond {
+                theme.line.frame(height: 1)
+                chatInput
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
             }
             theme.line.frame(height: 1)
             HStack(spacing: 8) {
@@ -200,10 +215,72 @@ private struct InboxDetail: View {
         }
     }
 
-    /// 拟回复（可改）→ 批准并回复 / 不回复；给它的指示。写入它的会话已经关了时只能去原处处理。
+    /// 和处理这一条的 agent 的对话：你说的在右，它的回答在左；还在处理时显示进度。
+    private var conversation: some View {
+        section(L("inbox.chat.title")) {
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(messages) { message in
+                    let mine = message.role == .you
+                    HStack(alignment: .top, spacing: 0) {
+                        if mine { Spacer(minLength: 60) }
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("\(label(message.role)) · \(message.at.formatted(date: .omitted, time: .shortened))")
+                                .uiFont(size: 11, weight: .semibold)
+                                .foregroundStyle(message.role == .error ? Color.orange : theme.fg2)
+                            Text(Self.markdown(message.text))
+                                .uiFont(size: 12.5)
+                                .foregroundStyle(theme.fg1)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 7)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(mine ? theme.sel : theme.side))
+                        if !mine { Spacer(minLength: 60) }
+                    }
+                }
+                if let queued = inbox.awaiting[item.id] {
+                    HStack(spacing: 6) {
+                        ProgressView().controlSize(.small)
+                        Text(queued ? L("inbox.chat.queued", item.source) : L("inbox.chat.thinking", item.source))
+                            .uiFont(size: 12).foregroundStyle(theme.fg2)
+                    }
+                }
+            }
+        }
+    }
+
+    private func label(_ role: InboxMessage.Role) -> String {
+        switch role {
+        case .you: return L("inbox.chat.you")
+        case .agent: return item.source
+        case .error: return L("inbox.chat.error")
+        }
+    }
+
+    /// 跟它说话：改草稿、补查、问它为什么这么答……（回车发送）。
+    private var chatInput: some View {
+        HStack(alignment: .bottom, spacing: 8) {
+            TextField(L("inbox.chat.placeholder"), text: $instruction, axis: .vertical)
+                .lineLimit(1...4)
+                .textFieldStyle(.roundedBorder)
+                .onSubmit(sendInstruction)
+            Button(L("inbox.chat.send"), action: sendInstruction)
+                .disabled(instruction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+    }
+
+    private func sendInstruction() {
+        let words = instruction.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !words.isEmpty else { return }
+        inbox.respond(item, .instruct(words))
+        instruction = ""
+    }
+
+    /// 拟回复（可改）→ 批准并回复 / 不回复。写入它的会话已经关了时只能去原处处理。
     private var responder: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let at = inbox.handedOff[item.id] {
+            if item.taskID == nil, let at = inbox.handedOff[item.id] {
                 SettingsNote(text: L("inbox.handedOff", at.formatted(date: .omitted, time: .shortened)))
             }
             if canRespond {
@@ -211,7 +288,7 @@ private struct InboxDetail: View {
                     .uiFont(size: 12, weight: .semibold).foregroundStyle(theme.fg2)
                 TextEditor(text: $reply)
                     .uiFont(size: 12.5)
-                    .frame(minHeight: 70, maxHeight: 140)
+                    .frame(height: 84)
                     .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(theme.line))
                 HStack(spacing: 8) {
                     let edited = reply != (item.reply ?? "")
@@ -221,14 +298,6 @@ private struct InboxDetail: View {
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     Button(L("inbox.action.noReply")) { inbox.setStatus(item, .skipped) }
-                }
-                HStack(spacing: 8) {
-                    TextField(L("inbox.instruction.placeholder"), text: $instruction)
-                    Button(L("inbox.action.instruct")) {
-                        inbox.respond(item, .instruct(instruction))
-                        instruction = ""
-                    }
-                    .disabled(instruction.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             } else {
                 SettingsNote(text: L("inbox.sessionGone"))

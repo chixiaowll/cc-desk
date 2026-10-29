@@ -86,6 +86,17 @@ final class InboxDatabaseTests: XCTestCase {
         XCTAssertEqual([backgroundUpdate.taskID, backgroundUpdate.sessionID], ["TASK", "SESSION"])
     }
 
+    func testConversationsAreKeptPerItemInOrder() throws {
+        let db = try InboxDatabase(url: url)
+        let first = try db.addMessage(InboxMessage(itemID: "a", role: .you, text: "改短一点", at: t0))
+        try db.addMessage(InboxMessage(itemID: "b", role: .you, text: "别的", at: t0))
+        try db.addMessage(InboxMessage(itemID: "a", role: .agent, text: "已改，草稿更新了", at: t0.addingTimeInterval(9)))
+        XCTAssertGreaterThan(first.id, 0)
+        XCTAssertEqual(db.messages(for: "a").map(\.role), [.you, .agent])
+        XCTAssertEqual(db.messages(for: "a").map(\.text), ["改短一点", "已改，草稿更新了"])
+        XCTAssertEqual(try InboxDatabase(url: url).messages(for: "b").count, 1, "另一个连接也读得到")
+    }
+
     func testOlderDatabasesGainTheNewColumns() throws {
         var handle: OpaquePointer?
         XCTAssertEqual(sqlite3_open(url.path, &handle), SQLITE_OK)

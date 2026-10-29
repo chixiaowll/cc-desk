@@ -13,10 +13,12 @@ final class TaskScheduler: ObservableObject {
     @Published var lastError: [UUID: String] = [:]
     /// 后台运行的任务最近一次的回答（第一行）。
     @Published var lastResult: [UUID: String] = [:]
-    /// 正在后台跑的任务 → 开始时间（同一个任务同时只跑一个）。
+    /// 正在后台跑一轮的任务 → 开始时间（同一个任务同时只跑一轮）。
     @Published var running: [UUID: Date] = [:]
-    /// 等前一次跑完再跑的（你在收件箱里的回复 / 指示）。
-    var pending: [UUID: [BackgroundJob]] = [:]
+    /// 正在跑的会话 id（一轮，或接着某个会话处理你的话）：同一个会话同时只跑一个进程。
+    var activeSessions: Set<String> = []
+    /// 等那个会话跑完再接着做的（你在收件箱里说的话）。
+    var pending: [String: [BackgroundJob]] = [:]
 
     weak var model: AppModel?
     private let store: URL

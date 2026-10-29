@@ -65,6 +65,27 @@ public struct InboxItem: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+/// 你和处理这一条的 agent 之间的一句话（收件箱里的对话）：你说的（指示、批准的回复）、它的回答、没能完成的原因。
+public struct InboxMessage: Codable, Equatable, Identifiable, Sendable {
+    public enum Role: String, Codable, Sendable {
+        case you, agent, error
+    }
+
+    public var id: Int64
+    public var itemID: String
+    public var role: Role
+    public var text: String
+    public var at: Date
+
+    public init(id: Int64 = 0, itemID: String, role: Role, text: String, at: Date = Date()) {
+        self.id = id
+        self.itemID = itemID
+        self.role = role
+        self.text = text
+        self.at = at
+    }
+}
+
 public enum Inbox {
     /// 旧版日志里的一行：写入（整条，同 id 覆盖）、删除，或一次性提醒（只用来导入旧数据）。
     public struct Record: Codable, Equatable, Sendable {
