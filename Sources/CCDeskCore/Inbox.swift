@@ -18,8 +18,15 @@ public struct InboxItem: Codable, Equatable, Identifiable, Sendable {
 
     /// 写入方给的稳定 id（如 `slack:<频道>:<消息时间戳>`）；同一个 id 再写是更新。
     public var id: String
-    /// 来源（如「Slack 值守」「定时任务」）。
+    /// 写入它的（如「Slack 值守」「定时任务」）。
     public var source: String
+    /// 原消息来自哪个平台：小写的短名（`slack`、`wechat`、`wecom`、`lark`、`dingtalk`、`email`、`github`…，
+    /// 认不出的照原样显示）；不是别人发来的消息（定时任务的结果等）时为空。
+    public var platform: String?
+    /// 在哪儿说的：频道 / 群名 / 私信 / 邮件主题。
+    public var conversation: String?
+    /// 谁发的。
+    public var sender: String?
     public var status: Status
     public var title: String
     /// 详情（Markdown）：原消息、排查结论、证据。
@@ -34,9 +41,13 @@ public struct InboxItem: Codable, Equatable, Identifiable, Sendable {
     public var updatedAt: Date
 
     public init(id: String, source: String, status: Status, title: String, body: String = "", reply: String? = nil,
-                link: String? = nil, terminalID: String? = nil, createdAt: Date = Date(), updatedAt: Date? = nil) {
+                link: String? = nil, terminalID: String? = nil, platform: String? = nil, conversation: String? = nil,
+                sender: String? = nil, createdAt: Date = Date(), updatedAt: Date? = nil) {
         self.id = id
         self.source = source
+        self.platform = platform
+        self.conversation = conversation
+        self.sender = sender
         self.status = status
         self.title = title
         self.body = body
@@ -131,7 +142,58 @@ public enum Inbox {
         if item.terminalID == nil { item.terminalID = old.terminalID }
         if item.title.isEmpty { item.title = old.title }
         if item.source.isEmpty { item.source = old.source }
+        if item.platform == nil { item.platform = old.platform }
+        if item.conversation == nil { item.conversation = old.conversation }
+        if item.sender == nil { item.sender = old.sender }
         return item
+    }
+
+    /// 常见平台的短名和它认的别名（各种写法、各种语言的叫法；搜索时也用）。
+    static let knownPlatforms: [(id: String, aliases: [String])] = [
+        ("slack", []), ("wechat", ["weixin", "微信"]), ("wecom", ["wxwork", "企业微信"]), ("lark", ["feishu", "飞书"]),
+        ("dingtalk", ["钉钉"]), ("email", ["mail", "gmail", "邮件", "邮箱"]), ("github", []), ("gitlab", []),
+        ("teams", []), ("discord", []), ("telegram", []),
+    ]
+
+    /// 平台短名的统一写法：小写、去空格，别名换成短名（`feishu` → `lark`）；空的当作没有。
+    public static func normalizedPlatform(_ raw: String?) -> String? {
+        guard let value = raw?.trimmingCharacters(in: .whitespaces).lowercased(), !value.isEmpty else { return nil }
+        return knownPlatforms.first { $0.id == value || $0.aliases.contains(value) }?.id ?? value
+    }
+
+    /// 平台显示的名字（常见的几个有本地化名字，别的照原样）。
+    public static func platformName(_ platform: String) -> String {
+        switch normalizedPlatform(platform) ?? platform {
+        case "slack": return "Slack"
+        case "wechat": return L("inbox.platform.wechat")
+        case "wecom": return L("inbox.platform.wecom")
+        case "lark": return L("inbox.platform.lark")
+        case "dingtalk": return L("inbox.platform.dingtalk")
+        case "email": return L("inbox.platform.email")
+        case "github": return "GitHub"
+        case "gitlab": return "GitLab"
+        case "teams": return "Teams"
+        case "discord": return "Discord"
+        case "telegram": return "Telegram"
+        default: return platform
+        }
+    }
+
+    /// 搜索词对应的平台短名：短名或别名以它开头（不管界面是什么语言，「微信」「wechat」都能搜到）。
+    public static func platforms(matching word: String) -> [String] {
+        let word = word.lowercased()
+        return knownPlatforms.filter { ([$0.id] + $0.aliases).contains { $0.hasPrefix(word) } }.map(\.id)
+    }
+
+    /// 按来源筛选时用的名字：别人发来的消息按平台（「Slack」「微信」），其余按写入它的（「定时任务」）。
+    public static func origin(_ item: InboxItem) -> String {
+        item.platform.map(platformName) ?? item.source
+    }
+
+    /// 列表里「从哪来」的一行：平台之后的部分（会话 · 发送人）；没有平台时是写入它的。
+    public static func originDetail(_ item: InboxItem) -> String {
+        guard item.platform != nil else { return item.source }
+        return [item.conversation, item.sender].compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · ")
     }
 
     /// 要你出手的：待审批、需要你决定。

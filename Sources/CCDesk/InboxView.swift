@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import CCDeskCore
 
-/// 收件箱窗口（设计 §39）：左边列表（需要你 / 已回复 / 已跳过 / 全部，按来源筛选；「需要你」里还有等批准的会话），
+/// 收件箱窗口（设计 §39）：左边列表（需要你 / 已回复 / 已跳过 / 全部，按来源（平台）筛选；「需要你」里还有等批准的会话），
 /// 右边详情（原消息与排查结论、拟回复可改、批准并回复 / 不回复、给它指示、在原处打开、转到会话）。
 struct InboxView: View {
     @ObservedObject var inbox: InboxModel
@@ -18,7 +18,7 @@ struct InboxView: View {
     private var visibleItems: [InboxItem] {
         if searching { return inbox.searchResults }
         return inbox.items.filter { item in
-            guard inbox.source == nil || item.source == inbox.source else { return false }
+            guard inbox.origin == nil || Inbox.origin(item) == inbox.origin else { return false }
             switch inbox.filter {
             case .attention: return Inbox.needsAttention(item.status)
             case .replied: return item.status == .replied
@@ -59,10 +59,10 @@ struct InboxView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .disabled(searching)
-            if inbox.sources.count > 1, !searching {
-                Picker(L("inbox.source"), selection: $inbox.source) {
+            if inbox.origins.count > 1, !searching {
+                Picker(L("inbox.source"), selection: $inbox.origin) {
                     Text(L("inbox.source.all")).tag(String?.none)
-                    ForEach(inbox.sources, id: \.self) { Text($0).tag(String?.some($0)) }
+                    ForEach(inbox.origins, id: \.self) { Text($0).tag(String?.some($0)) }
                 }
                 .fixedSize()
             }
@@ -159,10 +159,13 @@ private struct InboxDetail: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(item.title).uiFont(size: 16, weight: .semibold).foregroundStyle(theme.fg1).textSelection(.enabled)
-                    HStack(spacing: 8) {
+                    HStack(spacing: 6) {
                         InboxStatusChip(status: item.status, theme: theme)
-                        Text("\(item.source) · \(item.updatedAt.formatted(date: .abbreviated, time: .shortened))")
-                            .uiFont(size: 11.5).foregroundStyle(theme.fg3)
+                        if let platform = item.platform { InboxPlatformBadge(platform: platform, theme: theme) }
+                        Text(([Inbox.originDetail(item), item.updatedAt.formatted(date: .abbreviated, time: .shortened)]
+                              + (item.platform != nil ? [L("inbox.via", item.source)] : []))
+                                .filter { !$0.isEmpty }.joined(separator: " · "))
+                            .uiFont(size: 11.5).foregroundStyle(theme.fg3).textSelection(.enabled)
                     }
                     if !item.body.isEmpty {
                         Text(Self.markdown(item.body))
@@ -256,7 +259,7 @@ private struct InboxDetail: View {
     }
 }
 
-/// 列表里的一条：状态点、标题、来源 · 时间、正文第一行。
+/// 列表里的一条：状态点、标题、来源（平台标签 + 会话 · 发送人，或写入它的）· 时间、正文第一行。
 private struct InboxItemRow: View {
     let item: InboxItem
     let selected: Bool
@@ -269,8 +272,12 @@ private struct InboxItemRow: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title).uiFont(size: 12.5, weight: Inbox.needsAttention(item.status) ? .semibold : .regular)
                     .foregroundStyle(theme.fg1).lineLimit(1)
-                Text("\(item.source) · \(RelativeTime.short(from: item.updatedAt, now: Date()))")
-                    .uiFont(size: 11).foregroundStyle(theme.fg3).lineLimit(1)
+                HStack(spacing: 5) {
+                    if let platform = item.platform { InboxPlatformBadge(platform: platform, theme: theme, small: true) }
+                    Text([Inbox.originDetail(item), RelativeTime.short(from: item.updatedAt, now: Date())]
+                            .filter { !$0.isEmpty }.joined(separator: " · "))
+                        .uiFont(size: 11).foregroundStyle(theme.fg3).lineLimit(1)
+                }
                 if let first = item.body.split(separator: "\n").first {
                     Text(String(first)).uiFont(size: 11).foregroundStyle(theme.fg2).lineLimit(1)
                 }
@@ -337,6 +344,43 @@ struct InboxStatusChip: View {
             .padding(.horizontal, 7)
             .padding(.vertical, 2)
             .background(Capsule().fill(Self.color(status, theme)))
+    }
+}
+
+/// 原消息所在平台的小标签（各平台自己的颜色；认不出的平台用灰色）。
+struct InboxPlatformBadge: View {
+    let platform: String
+    let theme: Theme
+    var small = false
+
+    static func color(_ platform: String, _ theme: Theme) -> Color {
+        func rgb(_ hex: UInt32) -> Color {
+            Color(red: Double(hex >> 16 & 0xFF) / 255, green: Double(hex >> 8 & 0xFF) / 255, blue: Double(hex & 0xFF) / 255)
+        }
+        switch Inbox.normalizedPlatform(platform) ?? platform {
+        case "slack": return rgb(0x7C3085)
+        case "wechat": return rgb(0x07A84F)
+        case "wecom": return rgb(0x0082EF)
+        case "lark": return rgb(0x3370FF)
+        case "dingtalk": return rgb(0x1677FF)
+        case "email": return rgb(0x5E7183)
+        case "github": return rgb(0x57606A)
+        case "gitlab": return rgb(0xE24329)
+        case "teams": return rgb(0x5B5FC7)
+        case "discord": return rgb(0x5865F2)
+        case "telegram": return rgb(0x229ED9)
+        default: return theme.fg3
+        }
+    }
+
+    var body: some View {
+        Text(Inbox.platformName(platform))
+            .uiFont(size: small ? 10 : 11, weight: .semibold)
+            .foregroundStyle(.white)
+            .padding(.horizontal, small ? 5 : 7)
+            .padding(.vertical, small ? 1 : 2)
+            .background(Capsule().fill(Self.color(platform, theme)))
+            .fixedSize()
     }
 }
 

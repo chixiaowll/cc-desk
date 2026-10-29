@@ -1,4 +1,5 @@
 import XCTest
+import SQLite3
 @testable import CCDeskCore
 
 final class InboxDatabaseTests: XCTestCase {
@@ -47,6 +48,55 @@ final class InboxDatabaseTests: XCTestCase {
         XCTAssertEqual(db.search("p99").map(\.id), ["a"], "正文里的")
         XCTAssertEqual(db.search("问 口径").map(\.id), ["b"], "几个词都要包含")
         XCTAssertEqual(db.search("100%").map(\.id), [], "通配符按字面")
+    }
+
+    func testPlatformConversationAndSenderAreStoredAndSearchable() throws {
+        let db = try InboxDatabase(url: url)
+        var slack = item("s", .draft, title: "推荐接口超时", at: 10)
+        slack.platform = " Slack "
+        slack.conversation = "#backend"
+        slack.sender = "张三"
+        try db.save(slack)
+        var wechat = item("w", .needsYou, source: "微信值守", title: "周五能上线吗", at: 20)
+        wechat.platform = "wechat"
+        wechat.conversation = "项目群"
+        wechat.sender = "李四"
+        try db.save(wechat)
+        try db.save(item("t", .done, source: "定时任务", title: "工作小结做完了", at: 30))
+
+        XCTAssertEqual(db.item("s")?.platform, "slack", "统一成小写")
+        XCTAssertEqual(db.list(platform: "Slack").map(\.id), ["s"])
+        XCTAssertEqual(db.list(platform: "wechat").map(\.id), ["w"])
+        XCTAssertEqual(db.search("张三").map(\.id), ["s"], "按发送人")
+        XCTAssertEqual(db.search("backend").map(\.id), ["s"], "按会话")
+        XCTAssertEqual(db.search("微信").map(\.id), ["w"], "按平台显示的名字")
+        XCTAssertEqual(db.search("slack 超时").map(\.id), ["s"])
+
+        let update = InboxItem(id: "s", source: "", status: .replied, title: "", createdAt: t0.addingTimeInterval(40))
+        let saved = try db.save(update)
+        XCTAssertEqual([saved.platform, saved.conversation, saved.sender], ["slack", "#backend", "张三"], "更新时没给的沿用")
+    }
+
+    func testOlderDatabasesGainTheNewColumns() throws {
+        var handle: OpaquePointer?
+        XCTAssertEqual(sqlite3_open(url.path, &handle), SQLITE_OK)
+        XCTAssertEqual(sqlite3_exec(handle, """
+            CREATE TABLE items (
+              id TEXT PRIMARY KEY, source TEXT NOT NULL, status TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL,
+              reply TEXT, link TEXT, terminal_id TEXT, created_at REAL NOT NULL, updated_at REAL NOT NULL,
+              deleted INTEGER NOT NULL DEFAULT 0, seq INTEGER NOT NULL);
+            INSERT INTO items VALUES ('old', 'Slack 值守', 'draft', '旧的一条', '', NULL, NULL, NULL, 0, 0, 0, 1);
+            """, nil, nil, nil), SQLITE_OK)
+        sqlite3_close(handle)
+
+        let db = try InboxDatabase(url: url)
+        XCTAssertEqual(db.item("old")?.title, "旧的一条")
+        XCTAssertNil(db.item("old")?.platform)
+        var new = item("new", .draft)
+        new.platform = "lark"
+        try db.save(new)
+        XCTAssertEqual(db.list(platform: "lark").map(\.id), ["new"])
+        XCTAssertEqual(db.changes(after: 0).items.map(\.deleted), [false, false])
     }
 
     func testDeleteHidesButChangesStillReportIt() throws {

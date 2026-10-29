@@ -70,12 +70,14 @@ extension CLICommand {
             if command == "search" {
                 guard !options.positional.isEmpty else { return fail("missing search words") }
                 let source = options.values["--source"]
+                let platform = Inbox.normalizedPlatform(options.values["--platform"])
                 items = db.search(options.positional.joined(separator: " "), limit: 500).filter { item in
                     (status.map { item.status == $0 } ?? true) && (since.map { item.updatedAt >= $0 } ?? true)
-                        && (source.map { item.source == $0 } ?? true)
+                        && (source.map { item.source == $0 } ?? true) && (platform.map { item.platform == $0 } ?? true)
                 }
             } else {
-                items = db.list(status: status, source: options.values["--source"], since: since)
+                items = db.list(status: status, source: options.values["--source"], platform: options.values["--platform"],
+                                since: since)
             }
             if let limit = options.values["--limit"].flatMap(Int.init) { items = Array(items.prefix(limit)) }
             if options.flags.contains("--json") {
@@ -109,7 +111,9 @@ extension CLICommand {
         let new = InboxItem(id: id,
                             source: options.values["--source"] ?? (existing == nil ? env["CC_DESK_TASK"] ?? "agent" : ""),
                             status: status, title: title, body: (body ?? nil) ?? "", reply: reply ?? nil,
-                            link: options.values["--link"], terminalID: env["CC_DESK_TERMINAL_ID"], createdAt: now)
+                            link: options.values["--link"], terminalID: env["CC_DESK_TERMINAL_ID"],
+                            platform: options.values["--platform"], conversation: options.values["--conversation"],
+                            sender: options.values["--sender"], createdAt: now)
         do {
             let item = try db.save(new)
             print(options.flags.contains("--json") ? json(item) : item.id)
@@ -134,6 +138,9 @@ extension CLICommand {
 
     private static func describe(_ item: InboxItem) -> String {
         var lines = ["\(item.status.rawValue)  \(item.title)", "id: \(item.id)", "source: \(item.source)"]
+        if let platform = item.platform { lines.append("platform: \(platform)") }
+        if let conversation = item.conversation { lines.append("conversation: \(conversation)") }
+        if let sender = item.sender { lines.append("sender: \(sender)") }
         if let link = item.link { lines.append("link: \(link)") }
         if !item.body.isEmpty { lines.append("\n" + item.body) }
         if let reply = item.reply { lines.append("\nreply:\n" + reply) }

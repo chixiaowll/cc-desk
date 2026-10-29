@@ -823,6 +823,7 @@
 "inbox.filter.all" = "All";
 "inbox.source" = "Source";
 "inbox.source.all" = "All Sources";
+"inbox.via" = "via %@";
 "inbox.empty" = "Nothing here yet";
 "inbox.empty.attention" = "Nothing needs you";
 "inbox.placeholder" = "Select an item to see details";
@@ -860,6 +861,6 @@
 "tasks.field.reuseNote" = "At each run the prompt goes into that session if it is idle, and the run is skipped if it is busy; a new session opens if it was closed. On by default for interval tasks.";
 "tasks.schedule.interval" = "Daily %@ every %d min";
 "tasks.schedule.intervalWeekdays" = "Weekdays %@ every %d min";
-"inbox.search.placeholder" = "Search all history (titles, details, replies)";
+"inbox.search.placeholder" = "Search all history (text, sender, chat, platform…)";
 "inbox.search.count" = "%d found in all history";
 "inbox.search.none" = "Nothing found";

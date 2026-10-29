@@ -14,7 +14,8 @@ final class InboxModel: ObservableObject {
 
     @Published private(set) var items: [InboxItem] = []
     @Published var filter: Filter = .attention
-    @Published var source: String?
+    /// 按来源筛选（`Inbox.origin`：消息按平台，其余按写入它的）；nil 是全部。
+    @Published var origin: String?
     @Published var selection: String?
     /// 搜索框里的词（非空时列表显示全部历史里的搜索结果）。
     @Published var query = "" {
@@ -33,7 +34,7 @@ final class InboxModel: ObservableObject {
     private var window: NSWindow?
 
     var attentionCount: Int { items.filter { Inbox.needsAttention($0.status) }.count }
-    var sources: [String] { Array(Set(items.map(\.source))).sorted() }
+    var origins: [String] { Array(Set(items.map(Inbox.origin))).sorted() }
 
     func start() {
         do {
@@ -90,9 +91,11 @@ final class InboxModel: ObservableObject {
     // MARK: 提醒
 
     private func remind(_ item: InboxItem) {
-        let title = item.status == .draft ? L("inbox.notify.draft", item.source) : L("inbox.notify.needsYou", item.source)
+        // 「Slack · 张三：拟好了回复」；不是消息的按写入它的。
+        let from = ([Inbox.origin(item)] + (item.platform != nil ? [item.sender].compactMap { $0 } : [])).joined(separator: " · ")
+        let title = item.status == .draft ? L("inbox.notify.draft", from) : L("inbox.notify.needsYou", from)
         model?.notifier.postInbox(title: title, body: item.title, itemID: item.id)
-        model?.push.notice(.notice(title: title, body: item.title, source: item.source, url: item.link), key: item.id)
+        model?.push.notice(.notice(title: title, body: item.title, source: Inbox.origin(item), url: item.link), key: item.id)
         AssistantDiag.log("inbox: \(item.status.rawValue) from \(item.source)")
     }
 

@@ -4,7 +4,7 @@ import SQLite3
 /// 收件箱的数据库（设计 §39）：`~/.cc-desk/inbox.sqlite`（WAL），长期保存，可以按关键词、来源、状态、时间查历史。
 /// 多个进程（各个 agent 的 `ccdesk inbox`、App）同时读写由 SQLite 的锁处理；写入在同一个事务里先读旧的再合并
 /// （`Inbox.merged`），不会互相覆盖。每次写入 / 删除给这一条一个递增的 `seq`，App 只读 seq 更大的，轮询很便宜。
-/// 删除只是隐藏（`deleted`），历史仍在。一个连接只在一个线程上用。
+/// 删除只是隐藏（`deleted`），历史仍在。原消息的平台、会话、发送人单独存（可以按平台筛选）。一个连接只在一个线程上用。
 public final class InboxDatabase {
     public static let defaultURL = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".cc-desk/inbox.sqlite")
 
@@ -33,13 +33,20 @@ public final class InboxDatabase {
             CREATE TABLE IF NOT EXISTS items (
               id TEXT PRIMARY KEY, source TEXT NOT NULL, status TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL,
               reply TEXT, link TEXT, terminal_id TEXT, created_at REAL NOT NULL, updated_at REAL NOT NULL,
-              deleted INTEGER NOT NULL DEFAULT 0, seq INTEGER NOT NULL);
+              deleted INTEGER NOT NULL DEFAULT 0, seq INTEGER NOT NULL,
+              platform TEXT, conversation TEXT, sender TEXT);
             CREATE INDEX IF NOT EXISTS items_seq ON items(seq);
             CREATE INDEX IF NOT EXISTS items_updated ON items(updated_at);
             CREATE TABLE IF NOT EXISTS notices (
               id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, body TEXT NOT NULL, link TEXT, terminal_id TEXT,
               at REAL NOT NULL);
             """)
+        // 早先建的库没有这几列：补上（旧的条目都是空的）。
+        let existing = Set(try query("PRAGMA table_info(items)", []) { $0.text(1) ?? "" })
+        for column in ["platform", "conversation", "sender"] where !existing.contains(column) {
+            try exec("ALTER TABLE items ADD COLUMN \(column) TEXT")
+        }
+        try exec("CREATE INDEX IF NOT EXISTS items_platform ON items(platform)")
     }
 
     deinit { sqlite3_close(db) }
@@ -50,15 +57,17 @@ public final class InboxDatabase {
     @discardableResult
     public func save(_ item: InboxItem) throws -> InboxItem {
         try transaction {
-            let merged = Inbox.merged(item, over: try self.item(item.id, includingDeleted: false))
+            var merged = Inbox.merged(item, over: try self.item(item.id, includingDeleted: false))
+            merged.platform = Inbox.normalizedPlatform(merged.platform)
             try run("""
                 INSERT OR REPLACE INTO items (id, source, status, title, body, reply, link, terminal_id, created_at, updated_at,
-                                              deleted, seq)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, (SELECT COALESCE(MAX(seq), 0) + 1 FROM items))
+                                              platform, conversation, sender, deleted, seq)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, (SELECT COALESCE(MAX(seq), 0) + 1 FROM items))
                 """, [.text(merged.id), .text(merged.source), .text(merged.status.rawValue), .text(merged.title),
                       .text(merged.body), .optionalText(merged.reply), .optionalText(merged.link),
                       .optionalText(merged.terminalID), .real(merged.createdAt.timeIntervalSince1970),
-                      .real(merged.updatedAt.timeIntervalSince1970)])
+                      .real(merged.updatedAt.timeIntervalSince1970), .optionalText(merged.platform),
+                      .optionalText(merged.conversation), .optionalText(merged.sender)])
             return merged
         }
     }
@@ -88,28 +97,36 @@ public final class InboxDatabase {
     }
 
     /// 按条件列出（最近更新的在前）。
-    public func list(status: InboxItem.Status? = nil, source: String? = nil, since: Date? = nil, limit: Int = 5000) -> [InboxItem] {
+    public func list(status: InboxItem.Status? = nil, source: String? = nil, platform: String? = nil, since: Date? = nil,
+                     limit: Int = 5000) -> [InboxItem] {
         var sql = "SELECT \(Self.columns) FROM items WHERE deleted = 0"
         var binds: [Bind] = []
         if let status { sql += " AND status = ?"; binds.append(.text(status.rawValue)) }
         if let source { sql += " AND source = ?"; binds.append(.text(source)) }
+        if let platform = Inbox.normalizedPlatform(platform) { sql += " AND platform = ?"; binds.append(.text(platform)) }
         if let since { sql += " AND updated_at >= ?"; binds.append(.real(since.timeIntervalSince1970)) }
         sql += " ORDER BY updated_at DESC, id LIMIT ?"
         binds.append(.int(Int64(limit)))
         return (try? query(sql, binds, map: Self.item)) ?? []
     }
 
-    /// 按关键词查全部历史（标题、正文、回复、来源里包含它；空格分开的几个词都要包含）。
+    /// 按关键词查全部历史（标题、正文、回复、写入它的、会话、发送人里包含它，或是平台的名字；空格分开的几个词都要包含）。
     public func search(_ text: String, limit: Int = 200) -> [InboxItem] {
         let words = text.split(whereSeparator: \.isWhitespace).map(String.init).prefix(5)
         guard !words.isEmpty else { return [] }
         var sql = "SELECT \(Self.columns) FROM items WHERE deleted = 0"
         var binds: [Bind] = []
+        let fields = ["title", "body", "reply", "source", "conversation", "sender"]
         for word in words {
-            sql += " AND (title LIKE ? ESCAPE '\\' OR body LIKE ? ESCAPE '\\' OR reply LIKE ? ESCAPE '\\' OR source LIKE ? ESCAPE '\\')"
             let pattern = "%" + word.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "%", with: "\\%")
                 .replacingOccurrences(of: "_", with: "\\_") + "%"
-            binds += Array(repeating: .text(pattern), count: 4)
+            var conditions = fields.map { "\($0) LIKE ? ESCAPE '\\'" }
+            binds += Array(repeating: .text(pattern), count: fields.count)
+            for platform in Inbox.platforms(matching: word) {
+                conditions.append("platform = ?")
+                binds.append(.text(platform))
+            }
+            sql += " AND (" + conditions.joined(separator: " OR ") + ")"
         }
         sql += " ORDER BY updated_at DESC LIMIT ?"
         binds.append(.int(Int64(limit)))
@@ -119,7 +136,7 @@ public final class InboxDatabase {
     /// seq 之后有变化的条目（含被删掉的），以及新的 seq。
     public func changes(after seq: Int64) -> (items: [(item: InboxItem, deleted: Bool)], seq: Int64) {
         let rows = (try? query("SELECT \(Self.columns), deleted, seq FROM items WHERE seq > ? ORDER BY seq", [.int(seq)]) { row in
-            (item: Self.item(row), deleted: row.int(10) != 0, seq: row.int(11))
+            (item: Self.item(row), deleted: row.int(13) != 0, seq: row.int(14))
         }) ?? []
         return (rows.map { ($0.item, $0.deleted) }, rows.last?.seq ?? seq)
     }
@@ -152,12 +169,14 @@ public final class InboxDatabase {
 
     // MARK: SQL
 
-    private static let columns = "id, source, status, title, body, reply, link, terminal_id, created_at, updated_at"
+    private static let columns =
+        "id, source, status, title, body, reply, link, terminal_id, created_at, updated_at, platform, conversation, sender"
 
     private static func item(_ row: Row) -> InboxItem {
         InboxItem(id: row.text(0) ?? "", source: row.text(1) ?? "",
                   status: InboxItem.Status(rawValue: row.text(2) ?? "") ?? .needsYou, title: row.text(3) ?? "",
                   body: row.text(4) ?? "", reply: row.text(5), link: row.text(6), terminalID: row.text(7),
+                  platform: row.text(10), conversation: row.text(11), sender: row.text(12),
                   createdAt: Date(timeIntervalSince1970: row.real(8)), updatedAt: Date(timeIntervalSince1970: row.real(9)))
     }
 
