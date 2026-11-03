@@ -749,6 +749,9 @@
 /* 详情区会话标签（设计 §36） */
 "tabs.new.help" = "在当前目录新建终端";
 "sidebar.recent.shortcuts" = "⌘1–9 切换";
+"sidebar.recent.order.time" = "按时间（最近的在前）";
+"sidebar.recent.order.sidebar" = "固定顺序（和上面一致）";
+"sidebar.recent.order.help" = "最近活跃的排序：按时间，最近有动静的在前（设了「完成时不提醒」的会话排在后面）；或固定顺序，⌘1–9 的编号不会跳";
 "sidebar.all.collapse" = "收起全部会话列表";
 "sidebar.all.expand" = "展开全部会话";
 
