@@ -306,6 +306,7 @@ struct RowMenu: View {
                 Button(L("row.menu.openBelow")) { model.openInSplit(tid, edge: .bottom) }
                     .disabled(!model.canOpenInSplit(tid, edge: .bottom))
                 Button(model.isDetached(tid) ? L("row.menu.showWindow") : L("row.menu.openInWindow")) { model.detach(tid) }
+                Toggle(L("row.menu.quiet"), isOn: Binding(get: { model.isQuiet(tid) }, set: { model.setQuiet(tid, $0) }))
                 Divider()
             }
             Button(L("row.menu.revealInFinder")) { model.revealInFinder(row) }

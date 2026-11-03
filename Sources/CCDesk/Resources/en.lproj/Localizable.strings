@@ -486,6 +486,7 @@
 /* 独立窗口（设计 §20.3） */
 "menu.detachPane" = "Open in New Window";
 "row.menu.openInWindow" = "Open in New Window";
+"row.menu.quiet" = "Don't Notify When It Finishes";
 "row.menu.showWindow" = "Show Window";
 "pane.detach.help" = "Open in a new window";
 "detached.reattach.help" = "Move back to the main window (the session keeps running)";
