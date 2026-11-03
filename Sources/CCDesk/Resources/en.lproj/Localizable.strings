@@ -749,6 +749,9 @@
 /* Session tabs in the detail title bar (design §36) */
 "tabs.new.help" = "New terminal in the current folder";
 "sidebar.recent.shortcuts" = "⌘1–9";
+"sidebar.recent.order.time" = "By Time (Latest First)";
+"sidebar.recent.order.sidebar" = "Fixed Order (Same as Above)";
+"sidebar.recent.order.help" = "Order of recent activity: by time, latest first (sessions set to not notify go last), or the fixed order so ⌘1–9 numbers don't move";
 "sidebar.all.collapse" = "Collapse the all sessions list";
 "sidebar.all.expand" = "Expand all sessions";
 

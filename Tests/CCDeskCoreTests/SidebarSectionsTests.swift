@@ -89,6 +89,20 @@ extension SidebarLayoutTests {
                        "补上最近有动静的，跳过已结束 / 目录缺失的；仍按侧栏顺序")
         XCTAssertEqual(SidebarLayout.build(groups, now: now, minimum: 1).recent.map(\.id), ["hot"], "够数就不补")
     }
+
+    func testRecentPaneCanBeOrderedByTimeWithQuietSessionsLast() {
+        let groups = [
+            SessionGroup(id: "/a", title: "a", rows: [row("a1", .idle, ago: 50 * 60), row("loop", .idle, ago: 60)]),
+            SessionGroup(id: "/b", title: "b", rows: [row("b1", .idle, ago: 9 * 60), row("b2", .working, ago: 30 * 60)]),
+        ]
+        XCTAssertEqual(SidebarLayout.build(groups, now: now, minimum: 0, order: .time).recent.map(\.id),
+                       ["loop", "b1", "b2", "a1"], "最近有动静的在前")
+        let quiet = SidebarLayout.build(groups, now: now, minimum: 0, order: .time, sinking: ["loop"])
+        XCTAssertEqual(quiet.recent.map(\.id), ["b1", "b2", "a1", "loop"], "完成时不提醒的定时会话排在后面")
+        XCTAssertEqual(quiet.placements["b1"]?.recent, 1, "⌘1 跟着排序走")
+        XCTAssertEqual(SidebarLayout.build(groups, now: now, minimum: 0, order: .sidebar).recent.map(\.id),
+                       ["a1", "loop", "b1", "b2"], "固定顺序和上面列表一致")
+    }
 }
 
 final class TerminalsGroupTests: ZhHansTestCase {

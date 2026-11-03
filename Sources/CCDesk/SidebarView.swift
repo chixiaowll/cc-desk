@@ -21,7 +21,7 @@ struct SidebarView: View {
     var body: some View {
         let theme = themes.theme(for: colorScheme)
         let groups = model.groups
-        let layout = SidebarLayout.build(groups, now: clock.now)
+        let layout = SidebarLayout.build(groups, now: clock.now, order: model.recentOrder, sinking: model.quietRowIDs)
         VStack(spacing: 0) {
             // 上面是稳定的全部会话列表，底部是最近活跃快捷栏（离鼠标近，⌘1–9、⌘[ / ⌘] 只在这里切换；设计 §37）。
             SidebarSplit(showsBottom: !groups.isEmpty, theme: theme) {
@@ -207,9 +207,28 @@ struct RecentDock: View, Equatable {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            PaneSectionTitle(text: L("sidebar.recent"), count: rows.count, icon: "bolt.fill", tint: theme.accent,
-                             trailing: rows.isEmpty ? nil : L("sidebar.recent.shortcuts"), theme: theme)
-                .padding(.horizontal, 12)
+            HStack(spacing: 0) {
+                PaneSectionTitle(text: L("sidebar.recent"), count: rows.count, icon: "bolt.fill", tint: theme.accent,
+                                 trailing: rows.isEmpty ? nil : L("sidebar.recent.shortcuts"), theme: theme)
+                Menu {
+                    Picker("", selection: $model.recentOrder) {
+                        Text(L("sidebar.recent.order.time")).tag(SidebarLayout.RecentOrder.time)
+                        Text(L("sidebar.recent.order.sidebar")).tag(SidebarLayout.RecentOrder.sidebar)
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down")
+                        .uiFont(size: 10, weight: .semibold)
+                        .foregroundStyle(theme.fg3)
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help(L("sidebar.recent.order.help"))
+                .padding(.trailing, 8)
+            }
+            .padding(.horizontal, 12)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(rows) { row in

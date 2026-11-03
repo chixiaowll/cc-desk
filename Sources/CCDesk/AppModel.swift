@@ -304,7 +304,23 @@ final class AppModel: ObservableObject {
     }
 
     /// 侧栏上下两栏（设计 §35.1）：最近活跃 / 其余（含收起的不活跃）。
-    var sidebarLayout: SidebarLayout.Result { SidebarLayout.build(groups, now: clock.now) }
+    var sidebarLayout: SidebarLayout.Result {
+        SidebarLayout.build(groups, now: clock.now, order: recentOrder, sinking: quietRowIDs)
+    }
+
+    /// 最近活跃的排序（存在 UserDefaults；默认按时间）。
+    @Published var recentOrder: SidebarLayout.RecentOrder =
+        SidebarLayout.RecentOrder(rawValue: UserDefaults.standard.string(forKey: "recentOrder") ?? "") ?? .time {
+        didSet { UserDefaults.standard.set(recentOrder.rawValue, forKey: "recentOrder") }
+    }
+
+    /// 设了「完成时不提醒」的会话的行 id。
+    var quietRowIDs: Set<String> {
+        guard !quietTerminals.isEmpty else { return [] }
+        return Set(groups.flatMap(\.rows).compactMap { row in
+            row.session.host.terminalID.flatMap { quietTerminals.contains($0) ? row.id : nil }
+        })
+    }
 
     /// 侧栏从上到下的顺序，⌘1–9、⌘[ / ⌘]、快速切换都按它。
     var orderedRows: [SidebarRow] { sidebarLayout.orderedRows }

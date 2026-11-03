@@ -385,11 +385,20 @@ public enum SidebarSections {
 
 /// 侧栏布局（设计 §35.1 / §37）：上面「全部会话」是所有会话按目录分组的稳定列表（超过 24 小时没动的目录收进
 /// 「不活跃」），会话不会因为变活跃而挪走；底部「最近活跃」快捷栏再列一遍在处理 / 等批准 / 未读，或 `recentWindow`
-/// 内有过状态变化的会话（按固定顺序，不因状态变化跳动；选中本身不算活跃），⌘1–9 按它编号。
+/// 内有过状态变化的会话（选中本身不算活跃），⌘1–9 按它编号。顺序可选：按侧栏的固定顺序（不因状态变化跳动），
+/// 或按时间（最近有动静的在前；`sinking` 里的会话——设了「完成时不提醒」的定时会话——排在后面，免得一直顶在第一个）。
 /// 不足 `recentMinimum` 个时，用最近有过动静的其余会话补足，免得只剩一两条。
 public enum SidebarLayout {
     public static let recentWindow: TimeInterval = 2 * 3600
     public static let recentMinimum = 5
+
+    /// 最近活跃快捷栏的顺序。
+    public enum RecentOrder: String, Sendable, CaseIterable {
+        /// 最近有动静的在前。
+        case time
+        /// 和上面列表一样的固定顺序（⌘1–9 不跳）。
+        case sidebar
+    }
 
     /// 会话在上面列表里的位置：「全部会话」或折叠的「不活跃」。
     public enum Section: String, Equatable, Sendable {
@@ -444,8 +453,9 @@ public enum SidebarLayout {
     }
 
     /// minimum：最近活跃不足这么多个时，按状态变化时间从近到远补上其余会话（不补目录缺失 / 已结束 / 没有时间的），
-    /// 合在一起仍按侧栏顺序排。
-    public static func build(_ groups: [SessionGroup], now: Date, minimum: Int = recentMinimum) -> Result {
+    /// 合在一起按 order 排。
+    public static func build(_ groups: [SessionGroup], now: Date, minimum: Int = recentMinimum,
+                             order: RecentOrder = .sidebar, sinking: Set<String> = []) -> Result {
         let rows = groups.flatMap(\.rows)
         var picked = Set(rows.filter { isRecent($0, now: now) }.map(\.id))
         if picked.count < minimum {
@@ -465,6 +475,15 @@ public enum SidebarLayout {
             picked.formUnion(fillers.map(\.element.id))
         }
         let split = SidebarSections.split(groups, selectedID: nil, now: now)
-        return Result(recent: rows.filter { picked.contains($0.id) }, others: split.active, inactive: split.inactive)
+        var recent = rows.filter { picked.contains($0.id) }
+        if order == .time {
+            recent = recent.enumerated().sorted { a, b in
+                let sinkA = sinking.contains(a.element.id), sinkB = sinking.contains(b.element.id)
+                if sinkA != sinkB { return sinkB }
+                let ta = a.element.session.statusChangedAt, tb = b.element.session.statusChangedAt
+                return ta != tb ? ta > tb : a.offset < b.offset
+            }.map(\.element)
+        }
+        return Result(recent: recent, others: split.active, inactive: split.inactive)
     }
 }
