@@ -184,6 +184,17 @@ final class AppModel: ObservableObject {
     var badgePreviewUntil: Date?
     /// 「已完成·未读」的行 id：Claude 完成一轮（working → idle）时用户没在看它。仅内存中保存。
     var unreadKeys: Set<String> = []
+    /// 完成一轮时不提醒的内嵌终端（右键「完成时不提醒」）：不弹通知、不推送、不标未读；等批准照常提醒。
+    /// 给定时跑一段提示词的会话用（比如每几分钟看一轮消息），免得每轮都提醒。存在 UserDefaults，终端 id 重启后不变。
+    @Published var quietTerminals: Set<UUID> = Set((UserDefaults.standard.stringArray(forKey: "quietTerminals") ?? [])
+        .compactMap(UUID.init(uuidString:)))
+
+    func isQuiet(_ terminal: UUID) -> Bool { quietTerminals.contains(terminal) }
+
+    func setQuiet(_ terminal: UUID, _ quiet: Bool) {
+        if quiet { quietTerminals.insert(terminal) } else { quietTerminals.remove(terminal) }
+        UserDefaults.standard.set(quietTerminals.map(\.uuidString).sorted(), forKey: "quietTerminals")
+    }
     /// 最近一次 poll 的项目解析结果，供未读状态变化时立即重建侧栏。
     var lastProjects: [String: ProjectRef] = [:]
 

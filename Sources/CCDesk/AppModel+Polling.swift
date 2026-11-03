@@ -200,6 +200,11 @@ extension AppModel {
             events.removeAll { $0.kind == .finished }
         }
         lastStatuses = statuses
+        // 设了「完成时不提醒」的会话：完成一轮不提醒（等批准照常）。
+        if !quietTerminals.isEmpty {
+            let quiet = Set(rows.compactMap { row in row.session.host.terminalID.flatMap { quietTerminals.contains($0) ? row.id : nil } })
+            events.removeAll { $0.kind == .finished && quiet.contains($0.sessionKey) }
+        }
         // 系统通知 / 未读不发给正看着的会话；推送对它只在用户离开 Mac 时发（EventRouting）。
         var presence: PushPresence?
         let pushAlways = PushSettings.load().condition == .always
