@@ -194,13 +194,11 @@ README 的「任务」一节就是任务清单，写法与 Obsidian Tasks 一致
 - 单元测试（Core）：群类型模板的读取与群目录生成；群消息存取；@ 解析与叫醒规则；排队；预算与防扯皮；README 任务清单（负责人、评审人、免评审）解析与状态合成；评审通过 / 退回 / 退回次数；项目状态流转与验收；群目录创建与命名；流式输出解析（动作、结果、权限请求）；侧栏与历史的目录排除。
 - 端到端：用一个测试群实跑——建群、确认验收标准、组长拉两位专家、专家互相 @、提交评审、一次退回、通过、一次权限请求、提交验收、验收通过、归档。
 
-## 12. 动手前要实测的前提
+## 12. 前提实测（2026-11-05，Claude Code 2.1.280）
 
-1. `claude -p --agent <专家>` 能用本机定义的 agent，并且能和 `--resume` 一起用。
-2. `--resume` 时流式输出和 `--permission-prompt-tool stdio` 都正常（之前只在新会话里测过）。
-3. 后台运行的 `claude -p` 会登记进 `~/.claude/sessions/`，按工作目录排除后不进侧栏。
-
-任何一条不成立，先调整对应部分的设计再动手。
+1. `claude -p --agent <专家>`：能用 agent 定义（测的是项目级 `.claude/agents/`，用户级同理），角色设定生效；头部加的 `team`、`allow` 不影响运行；和 `--session-id` / `--resume` 一起用，会话 id 不变、记得上文。✓
+2. `--resume` 加 `--input-format stream-json --output-format stream-json --verbose --permission-prompt-tool stdio`：开始事件带原会话 id；每个工具调用实时到达（可显示「正在做什么」）；需要批准时发来 `control_request`（`subtype: can_use_tool`，带工具名、参数、说明），等宿主回答。✓
+3. 后台运行时会登记进 `~/.claude/sessions/<pid>.json`（`cwd` 是群目录、`entrypoint: sdk-cli`、`kind: interactive`，等批准时 `status: waiting`），所以**会**被当成外部会话进侧栏——必须按工作目录排除（群目录根、`团队/`）。✓（需要做）
 
 ## 13. 分阶段
 
