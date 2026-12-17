@@ -56,6 +56,7 @@ struct SlackListenSection: View {
     @AppStorage(InboxTodo.autoKey) private var autoTodo = false
     @AppStorage(SlackListen.confirmKey) private var confirmInSlack = false
     @AppStorage(SlackListen.commandKey) private var commandsInSlack = true
+    @AppStorage(InboxModel.autoModeKey) private var assistantAuto = InboxModel.AutoMode.off.rawValue
 
     var body: some View {
         Section(L("settings.slack.title")) {
@@ -66,6 +67,13 @@ struct SlackListenSection: View {
             SettingsNote(text: L("settings.slack.confirm.note"))
             Toggle(L("settings.slack.command"), isOn: $commandsInSlack)
             SettingsNote(text: L("settings.slack.command.note"))
+            Picker(L("settings.inbox.autoMode"), selection: $assistantAuto) {
+                Text(L("settings.inbox.autoMode.off")).tag(InboxModel.AutoMode.off.rawValue)
+                Text(L("settings.inbox.autoMode.draft")).tag(InboxModel.AutoMode.draft.rawValue)
+                Text(L("settings.inbox.autoMode.auto")).tag(InboxModel.AutoMode.auto.rawValue)
+            }
+            .pickerStyle(.segmented)
+            SettingsNote(text: L("settings.inbox.autoMode.note"))
             Toggle(L("settings.slack.todo"), isOn: $autoTodo)
             SettingsNote(text: L("settings.slack.todo.note"))
         }

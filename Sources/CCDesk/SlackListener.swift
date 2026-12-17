@@ -135,7 +135,7 @@ final class SlackListener: ObservableObject {
                     _ = try? db.save(merged)
                 }
                 findTodoWhenDone(message, itemID: merged.id)
-                notifyWhenDone(merged.id)
+                if InboxModel.autoMode == .off { notifyWhenDone(merged.id) } else { triageWhenDone(merged.id, text: message.textPlain ?? message.text) }
                 return
             }
             // 同一个会话里还有没处理的：并进那一条，再提醒一次（收件箱只在一条新出现时提醒）。
@@ -143,10 +143,11 @@ final class SlackListener: ObservableObject {
                let merged = SlackListen.merging(message, into: open) {
                 _ = try? db.save(merged)
                 findTodoWhenDone(message, itemID: merged.id)
-                notifyWhenDone(merged.id)
+                if InboxModel.autoMode == .off { notifyWhenDone(merged.id) } else { triageWhenDone(merged.id, text: message.textPlain ?? message.text) }
             } else {
                 _ = try? db.save(item)
                 findTodoWhenDone(message, itemID: item.id)
+                triageWhenDone(item.id, text: message.textPlain ?? message.text)
             }
         case .reactionRemoved(let reaction, let channel, let ts):
             handleConfirmReaction(reaction, channel: channel, ts: ts)
@@ -182,6 +183,15 @@ final class SlackListener: ObservableObject {
             let from = ["Slack", item.sender].compactMap { $0 }.joined(separator: " · ")
             self.model?.notifier.postInbox(title: L("inbox.notify.needsYou", from), body: item.title, itemID: item.id,
                                            aiActions: InboxModel.offersAI(item))
+        }
+    }
+
+    /// 开了「自动交给助理」时：对方说完（停 45 秒，最多 3 分钟）再交给助理分类处理。
+    private func triageWhenDone(_ itemID: String, text: String) {
+        guard InboxModel.autoMode != .off else { return }
+        whenDone(talking: "triage:" + itemID, text: text) { [weak self] _ in
+            guard let inbox = self?.model?.inbox, let latest = inbox.db?.item(itemID) else { return }
+            inbox.autoTriage(latest)
         }
     }
 

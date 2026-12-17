@@ -110,13 +110,17 @@ extension CLICommand {
         if case .some(nil) = note { return fail("cannot read --note-file") }
         let env = ProcessInfo.processInfo.environment
         let now = Date()
-        let new = InboxItem(id: id,
+        if let label = options.values["--label"], !["replied", "canreply", "noreply", "needsyou"].contains(label) {
+            return fail("--label 只能是 replied / canreply / noreply / needsyou")
+        }
+        var new = InboxItem(id: id,
                             source: options.values["--source"] ?? (existing == nil ? env["CC_DESK_TASK"] ?? "agent" : ""),
                             status: status, title: title, body: (body ?? nil) ?? "", reply: reply ?? nil,
                             link: options.values["--link"], terminalID: env["CC_DESK_TERMINAL_ID"],
                             taskID: env["CC_DESK_TASK_ID"], sessionID: env["CC_DESK_SESSION_ID"],
                             platform: options.values["--platform"], conversation: options.values["--conversation"],
                             sender: options.values["--sender"], createdAt: now)
+        new.aiLabel = options.values["--label"]
         do {
             // 给你看的说明（查到的依据、拿不准的地方）：记成 agent 的一句话，显示在右边 AI 助手栏，不改原消息。
             // 先记说明再存条目：App 看到条目变化时说明已经在了。

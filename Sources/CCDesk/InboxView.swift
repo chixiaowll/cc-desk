@@ -28,6 +28,7 @@ struct InboxView: View {
             case .replied: return item.status == .replied
             case .skipped: return item.status == .skipped || item.status == .done
             case .all: return true
+            case .ai: return item.aiLabel != nil
             }
         }
     }
@@ -86,6 +87,7 @@ struct InboxView: View {
                     tab(.attention, L("inbox.filter.attention.name"), count: inbox.attentionCount + waitingRows.count, theme)
                     tab(.todo, L("inbox.filter.todo"), count: inbox.todoCount, theme)
                     tab(.replied, L("inbox.filter.replied"), theme)
+                    tab(.ai, L("inbox.filter.ai"), theme)
                     tab(.all, L("inbox.filter.all"), theme)
                   }
                   .padding(3)
@@ -843,6 +845,12 @@ private struct InboxItemRow: View {
                 Text(isMessage ? item.title : Inbox.originDetail(item)).uiFont(size: 11.5).foregroundStyle(theme.fg2).lineLimit(1)
                 HStack(spacing: 5) {
                     InboxStatusChip(status: item.status, theme: theme, small: true)
+                    if let ai = InboxItem.aiLabelName(item.aiLabel) {
+                        Text(ai).uiFont(size: 10, weight: .semibold)
+                            .foregroundStyle(item.aiLabel == "needsyou" ? theme.pillWaitBg : theme.fg2)
+                            .padding(.horizontal, 6).padding(.vertical, 1)
+                            .background(Capsule().fill(theme.chip))
+                    }
                     if item.hasOpenTodo {
                         InboxDueChip(label: InboxTodo.dueLabel(item, now: Date()) ?? L("inbox.filter.todo"),
                                      urgent: (InboxTodo.daysLeft(item, now: Date()) ?? 1) <= 0, theme: theme)

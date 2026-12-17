@@ -1123,3 +1123,11 @@
 "terminal.link.missing.title" = "文件还不存在";
 "terminal.link.missing.body" = "「%@」现在还没有，在 %@ 下面也没找到。可能还没写出来，或者路径写错了。";
 "inbox.ai.assistant.command" = "这条是主人自己交代的事。下面步骤里说的「按当前目录 CLAUDE.md 的流程做」对你不适用：要改代码、发布的开发活一律开单派给「开发」（它按开发流程和红线做到 staging 验证，推 master、上线会停下来问主人），把需求原文、链接、你读到的上下文写进单子；你负责在主人那条消息的 thread 里沟通、转达进展和结论、写回收件箱。查问题类的派给「查问题」，简单的自己做。";
+"inbox.ai.assistant.triage.draft" = "[自动分类：主人还没看过这条] 先判断属于哪一类，用 `ccdesk inbox update %@ --label <分类>` 标上（列表里会显示），给主人的说明第一行也写上：canreply 可直接回（查得到依据的事实问题；照样只拟稿、不发，主人在看你判断得准不准）、noreply 不用回（闲聊、对方只是告知、群发通知、已经有人答了：不拟稿，同时 `--status done --note-file <一句说明>`）、needsyou 需要你（要主人拍板、承诺、个人信息、写操作、拿不准）。";
+"inbox.ai.assistant.triage.auto" = "[自动分类：主人还没看过这条] 先判断属于哪一类，用 `ccdesk inbox update %@ --label <分类>` 标上（列表里会显示），给主人的说明第一行也写上：replied 已代回（查得到依据的事实问题，按下面自动回复的步骤自查通过就直接回，末尾标 AI 代回）、noreply 不用回（闲聊、对方只是告知、群发通知、已经有人答了：不回，同时 `--status done --note-file <一句说明>`）、needsyou 需要你（要主人拍板、承诺、个人信息、写操作、拿不准：拟稿等主人点）。";
+"inbox.filter.ai" = "AI 处理过";
+"settings.inbox.autoMode" = "新消息自动交给助理";
+"settings.inbox.autoMode.off" = "关";
+"settings.inbox.autoMode.draft" = "只分类、拟稿";
+"settings.inbox.autoMode.auto" = "自动回复";
+"settings.inbox.autoMode.note" = "别人发来的消息，对方说完后交给「助理」机器人，分成可直接回 / 不用回 / 需要你，列表里有标签，「AI 处理过」里能一次看全。只分类拟稿：能回的也只拟稿，先看它判断得准不准；自动回复：有把握的直接回并标「AI 代回」。不用回的标成已处理，只有需要你的才提醒。";

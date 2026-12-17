@@ -48,8 +48,20 @@ public struct InboxItem: Codable, Equatable, Identifiable, Sendable {
     public var todoDue: String?
     /// 待办做完的时间（ISO 8601）；nil / 空 = 还没做完。
     public var todoDoneAt: String?
+    /// 助理分类：replied 已代回 / canreply 可直接回（只拟稿档）/ noreply 不用回 / needsyou 需要你。nil = 没经过助理。
+    public var aiLabel: String?
 
     /// 有还没做完的待办。
+    /// 助理分类的中文名（列表上的标签）。
+    public static func aiLabelName(_ label: String?) -> String? {
+        switch label {
+        case "replied": return "AI 已代回"
+        case "canreply": return "AI：可直接回"
+        case "noreply": return "AI：不用回"
+        case "needsyou": return "AI：需要你"
+        default: return nil
+        }
+    }
     public var hasOpenTodo: Bool { todo?.isEmpty == false && (todoDoneAt ?? "").isEmpty }
 
     public init(id: String, source: String, status: Status, title: String, body: String = "", reply: String? = nil,
@@ -183,6 +195,7 @@ public enum Inbox {
         if item.platform == nil { item.platform = old.platform }
         if item.conversation == nil { item.conversation = old.conversation }
         if item.sender == nil { item.sender = old.sender }
+        if item.aiLabel == nil { item.aiLabel = old.aiLabel }
         // 待办：没给（nil）时沿用旧的；给空字符串是清掉。
         if item.todo == nil { item.todo = old.todo }
         if item.todoDue == nil { item.todoDue = old.todoDue }

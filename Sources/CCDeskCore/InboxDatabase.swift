@@ -47,7 +47,7 @@ public final class InboxDatabase {
             """)
         // 早先建的库没有这几列：补上（旧的条目都是空的）。
         let existing = Set(try query("PRAGMA table_info(items)", []) { $0.text(1) ?? "" })
-        for column in ["platform", "conversation", "sender", "task_id", "session_id", "todo", "todo_due", "todo_done_at"] where !existing.contains(column) {
+        for column in ["platform", "conversation", "sender", "task_id", "session_id", "todo", "todo_due", "todo_done_at", "ai_label"] where !existing.contains(column) {
             try exec("ALTER TABLE items ADD COLUMN \(column) TEXT")
         }
         try exec("CREATE INDEX IF NOT EXISTS items_platform ON items(platform)")
@@ -66,15 +66,15 @@ public final class InboxDatabase {
             try run("""
                 INSERT OR REPLACE INTO items (id, source, status, title, body, reply, link, terminal_id, created_at, updated_at,
                                               platform, conversation, sender, task_id, session_id, todo, todo_due, todo_done_at,
-                                              deleted, seq)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, (SELECT COALESCE(MAX(seq), 0) + 1 FROM items))
+                                              ai_label, deleted, seq)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, (SELECT COALESCE(MAX(seq), 0) + 1 FROM items))
                 """, [.text(merged.id), .text(merged.source), .text(merged.status.rawValue), .text(merged.title),
                       .text(merged.body), .optionalText(merged.reply), .optionalText(merged.link),
                       .optionalText(merged.terminalID), .real(merged.createdAt.timeIntervalSince1970),
                       .real(merged.updatedAt.timeIntervalSince1970), .optionalText(merged.platform),
                       .optionalText(merged.conversation), .optionalText(merged.sender), .optionalText(merged.taskID),
                       .optionalText(merged.sessionID), .optionalText(merged.todo), .optionalText(merged.todoDue),
-                      .optionalText(merged.todoDoneAt)])
+                      .optionalText(merged.todoDoneAt), .optionalText(merged.aiLabel)])
             return merged
         }
     }
@@ -161,7 +161,7 @@ public final class InboxDatabase {
     /// seq 之后有变化的条目（含被删掉的），以及新的 seq。
     public func changes(after seq: Int64) -> (items: [(item: InboxItem, deleted: Bool)], seq: Int64) {
         let rows = (try? query("SELECT \(Self.columns), deleted, seq FROM items WHERE seq > ? ORDER BY seq", [.int(seq)]) { row in
-            (item: Self.item(row), deleted: row.int(18) != 0, seq: row.int(19))
+            (item: Self.item(row), deleted: row.int(19) != 0, seq: row.int(20))
         }) ?? []
         return (rows.map { ($0.item, $0.deleted) }, rows.last?.seq ?? seq)
     }
@@ -195,13 +195,14 @@ public final class InboxDatabase {
     // MARK: SQL
 
     private static let columns =
-        "id, source, status, title, body, reply, link, terminal_id, created_at, updated_at, platform, conversation, sender, task_id, session_id, todo, todo_due, todo_done_at"
+        "id, source, status, title, body, reply, link, terminal_id, created_at, updated_at, platform, conversation, sender, task_id, session_id, todo, todo_due, todo_done_at, ai_label"
 
     private static func item(_ row: Row) -> InboxItem {
         var item = bare(row)
         item.todo = row.text(15)
         item.todoDue = row.text(16)
         item.todoDoneAt = row.text(17)
+        item.aiLabel = row.text(18)
         return item
     }
 
