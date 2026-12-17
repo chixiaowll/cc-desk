@@ -220,6 +220,7 @@ final class InboxModel: ObservableObject {
     /// 写入它的会话还在（或是后台任务写的）：可以把回复 / 指示交给它。
     func canRespond(_ item: InboxItem) -> Bool {
         assumeRespondable || terminal(for: item) != nil || model?.scheduler.canHandOff(item) == true
+            || (item.taskID == Self.assistantTag && Self.assistantHome() != nil)  // 在助理手里：批准 / 插话叫醒它
     }
 
     /// 截图检查界面时（`--inbox-snapshot`）当作会话都还在。
