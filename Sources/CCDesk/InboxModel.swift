@@ -408,8 +408,9 @@ final class InboxModel: ObservableObject {
     /// 并把会话记在条目上——之后的「批准并回复」「和它对话」「转到会话」都走这个会话。
     func askAI(_ item: InboxItem, _ request: Inbox.AIRequest, extra: String? = nil, triage: Bool = false) {
         guard let model, let db else { return }
-        // 有「助理」机器人时交给它（后台叫醒，同一条接着同一个会话；要查的派「查问题」，要改代码的派「开发」）
-        if Self.assistantHome() != nil {
+        // 别人发来的消息：有「助理」机器人时交给它（后台叫醒，同一条接着同一个会话；要查的派「查问题」，要改代码的派「开发」）。
+        // 你自己 @自己交代的事（.command）照旧开交互式会话：用你的完整权限、能停下来等你批准、随时进去看（12-17 主人定）。
+        if request != .command, Self.assistantHome() != nil {
             let prompt = L("inbox.ai.assistant.head") + (request == .command ? "\n" + L("inbox.ai.assistant.command") : "")
                 + (triage ? "\n" + (request == .autoReply ? L("inbox.ai.assistant.triage.auto", item.id) : L("inbox.ai.assistant.triage.draft", item.id)) : "") + "\n\n"
                 + Inbox.aiPrompt(request, for: item, cli: CLICommand.binDirectory.appendingPathComponent("ccdesk").path)
