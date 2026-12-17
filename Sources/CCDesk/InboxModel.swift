@@ -350,7 +350,7 @@ final class InboxModel: ObservableObject {
         guard let model, let db else { return }
         // 有「助理」机器人时交给它（后台叫醒，同一条接着同一个会话；要查的派「查问题」，要改代码的派「开发」）
         if Self.assistantHome() != nil {
-            let prompt = L("inbox.ai.assistant.head") + "\n\n"
+            let prompt = L("inbox.ai.assistant.head") + (request == .command ? "\n" + L("inbox.ai.assistant.command") : "") + "\n\n"
                 + Inbox.aiPrompt(request, for: item, cli: CLICommand.binDirectory.appendingPathComponent("ccdesk").path)
                 + (extra.map { "\n" + L("inbox.ai.extra", $0) } ?? "")
             var owned = item

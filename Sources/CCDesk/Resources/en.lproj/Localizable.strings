@@ -1122,3 +1122,4 @@
 "bots.conv.open.help" = "Open this conversation's session in CC Desk to see what the bot did and talk to it directly. The bot continues this session the next time it is woken.";
 "terminal.link.missing.title" = "File doesn't exist yet";
 "terminal.link.missing.body" = "“%@” doesn't exist and wasn't found under %@. It may not have been written yet, or the path is wrong.";
+"inbox.ai.assistant.command" = "This is something the owner assigned directly. The step below about following CLAUDE.md in the current folder doesn't apply to you: hand any code change or release work to 开发 as an item (it follows the dev workflow and red lines up to staging verification, and stops to ask the owner before pushing master or releasing), with the original request, links and the context you read; you handle the conversation in the owner's thread, relay progress and results, and update the inbox. Hand lookups to 查问题; do simple things yourself.";
