@@ -121,12 +121,24 @@ struct SessionList: View, Equatable {
         }
     }
 
+    /// 「会话」一块可以收起（点标题）：收起后 ⌘1–9 照样能切。
+    @AppStorage("sidebarSessionsCollapsed") private var sessionsCollapsed = false
+
     private var awake: some View {
         VStack(alignment: .leading, spacing: 2) {
-            PaneSectionTitle(text: L("sidebar.section.awake"), count: layout.awakeRows.count,
-                             icon: "terminal", tint: theme.fg2, trailing: L("sidebar.section.awake.shortcuts"), theme: theme)
-            groupList(layout.awake, grouped: true)
-            if !layout.cold.isEmpty { coldList }
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) { sessionsCollapsed.toggle() }
+            } label: {
+                PaneSectionTitle(text: L("sidebar.section.awake"), count: layout.awakeRows.count,
+                                 icon: "terminal", tint: theme.fg2, trailing: L("sidebar.section.awake.shortcuts"),
+                                 chevron: sessionsCollapsed, theme: theme)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if !sessionsCollapsed {
+                groupList(layout.awake, grouped: true)
+                if !layout.cold.isEmpty { coldList }
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 6)

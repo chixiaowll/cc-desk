@@ -121,10 +121,27 @@ struct SidebarTopBlocks: View {
 
     // MARK: 机器人
 
+    /// 「机器人」一块可以收起（点标题）：收起后标题行上写几个在跑、几个等你。
+    @AppStorage("sidebarBotsCollapsed") private var botsCollapsed = false
+
+    private var botsSummary: String? {
+        let running = bots.bots.filter { $0.lastRun.map { $0.endedAt == nil } ?? false }.count
+        let needs = bots.bots.reduce(0) { $0 + $1.needsYou }
+        let parts = [running > 0 ? L("bots.collapsed.running", running) : nil, needs > 0 ? L("bots.collapsed.needsYou", needs) : nil].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
     private var botsBlock: some View {
         VStack(alignment: .leading, spacing: 4) {
-            PaneSectionTitle(text: L("bots.title"), count: bots.bots.count, icon: "person.crop.circle.badge.checkmark",
-                             tint: theme.fg2, theme: theme)
+            Button {
+                withAnimation(.easeInOut(duration: 0.15)) { botsCollapsed.toggle() }
+            } label: {
+                PaneSectionTitle(text: L("bots.title"), count: bots.bots.count, icon: "person.crop.circle.badge.checkmark",
+                                 tint: theme.fg2, trailing: botsCollapsed ? botsSummary : nil, chevron: botsCollapsed, theme: theme)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if !botsCollapsed {
             VStack(alignment: .leading, spacing: 1) {
                 ForEach(bots.bots) { s in
                     Button { bots.showWindow(select: s.id) } label: { botRow(s) }
@@ -134,9 +151,10 @@ struct SidebarTopBlocks: View {
             }
             .padding(.vertical, 4)
             .background(RoundedRectangle(cornerRadius: 10).fill(theme.chip.opacity(0.45)))
+            }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 8)
+        .padding(.vertical, botsCollapsed ? 4 : 8)
     }
 
     private func botRow(_ s: BotsModel.Summary) -> some View {

@@ -1131,3 +1131,5 @@
 "settings.inbox.autoMode.draft" = "Triage and draft";
 "settings.inbox.autoMode.auto" = "Auto reply";
 "settings.inbox.autoMode.note" = "Once the sender stops typing, messages go to the assistant bot, which sorts them into could-reply / no-reply-needed / needs-you, shown as tags in the list and all together under AI handled. Triage and draft: even replyable ones are only drafted, so you can check its judgment; Auto reply: confident ones are answered and marked AI-replied. No-reply ones are marked done; you're only notified about the ones that need you.";
+"bots.collapsed.running" = "%d running";
+"bots.collapsed.needsYou" = "%d need you";
