@@ -34,10 +34,19 @@ extension AgentAdapter {
 }
 
 public struct ClaudeAdapter: AgentAdapter {
-    public init() {}
+    /// CC Desk 里新开 / 恢复 Claude 一律带上 `tui: fullscreen`：默认的界面在终端宽度变化时（开关侧栏、拖窗口、分屏）
+    /// 按新宽度把最后一屏重画一遍，旧的那份留在 tmux 历史里，往上翻就是一段段重复（实测）。全屏时对话不进终端历史，
+    /// 改尺寸后整屏重排；翻页、选中复制由 Claude 自己处理。
+    static let fullscreenFlag = #" --settings '{"tui":"fullscreen"}'"#
+
+    let fullscreen: Bool
+
+    public init(fullscreen: Bool = true) { self.fullscreen = fullscreen }
     public var kind: AgentKind { .claude }
-    public func launchCommand() -> String { "claude" }
-    public func resumeCommand(sessionID: String) -> String { "claude --resume \(ShellQuote.quote(sessionID))" }
+    public func launchCommand() -> String { "claude" + flags }
+    public func resumeCommand(sessionID: String) -> String { "claude --resume \(ShellQuote.quote(sessionID))" + flags }
+
+    private var flags: String { fullscreen ? Self.fullscreenFlag : "" }
 }
 
 public struct CodexAdapter: AgentAdapter {
@@ -177,6 +186,14 @@ public enum LaunchSpec {
 
     /// `terminalID` 为 nil 时不写 CC_DESK_TERMINAL_ID：tmux 客户端的环境会成为整个 tmux 服务器的全局环境，
     /// 终端 id 改为用 `new-session -e` 只写进对应会话。`colorScheme` 非 nil 时写入对应的 `COLORFGBG`（直连 PTY 时）。
+    /// CC Desk 终端里的所有进程都带上：Claude Code 见到它就用全屏显示（备用屏幕）。默认的行内显示在改宽度时会把最后一屏按新宽度
+    /// 重画一遍，旧的那份留在 tmux 历史里，往上翻就是重复内容。用环境变量而不只是启动参数，是为了连用户退出后在终端里手敲的
+    /// `claude --resume …` 也覆盖到；它不改用户的 Claude 配置，也不会被写进去。
+    /// `DISABLE_AUTO_UPDATE`:oh-my-zsh 每隔几天开 shell 时会问「要不要更新? [Y/n]」,CC Desk 替你开的会话(定时任务、
+    /// 从 Slack 交代的事)没人在看,会一直卡在这个提示上、后面的 claude 起不来。CC Desk 的终端里不做这项检查;
+    /// 用户自己的终端照旧,也不改 ~/.zshrc。
+    public static let agentEnvironment = ["CLAUDE_CODE_NO_FLICKER": "1", "DISABLE_AUTO_UPDATE": "true"]
+
     public static func environment(base: [String: String], shell: String, terminalID: UUID?,
                                     colorScheme: TerminalColorScheme? = nil,
                                     defaultLocale: String = LaunchSpec.defaultUTF8Locale()) -> [String] {
@@ -185,6 +202,7 @@ public enum LaunchSpec {
         env["COLORTERM"] = "truecolor"
         env["SHELL"] = shell
         env["CC_DESK"] = "1"
+        env.merge(agentEnvironment) { _, new in new }
         if let terminalID { env["CC_DESK_TERMINAL_ID"] = terminalID.uuidString }
         if let colorScheme { env["COLORFGBG"] = colorScheme.colorFGBG }
         env["TERM_PROGRAM"] = "CCDesk"

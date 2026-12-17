@@ -7,6 +7,7 @@ struct SettingsGeneralTab: View {
     let selectLanguage: (LanguagePreference) -> Void
     @AppStorage(AppearancePreference.defaultsKey) private var appearance = AppearancePreference.system.rawValue
     @AppStorage(SidebarModelPreference.defaultsKey) private var showModelInSidebar = true
+    @AppStorage(IdleSleep.defaultsKey) private var idleSleepMinutes = IdleSleep.defaultMinutes
     @State private var language = LanguagePreference.stored
     @ObservedObject private var preferences = DesktopPreferences.shared
     @ObservedObject private var loginItem = LoginItemController.shared
@@ -61,6 +62,15 @@ struct SettingsGeneralTab: View {
                         .textSelection(.enabled)
                 } else {
                     SettingsNote(text: L("settings.general.terminalFontNote"))
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Picker(L("settings.general.idleSleep"), selection: $idleSleepMinutes) {
+                        ForEach(IdleSleep.choices, id: \.self) { minutes in
+                            Text(minutes == 0 ? L("settings.general.idleSleep.off")
+                                              : L("settings.general.idleSleep.hours", minutes / 60)).tag(minutes)
+                        }
+                    }
+                    SettingsNote(text: L("settings.general.idleSleepNote"))
                 }
             }
             Section(L("settings.general.desktop")) {

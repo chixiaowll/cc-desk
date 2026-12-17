@@ -156,12 +156,12 @@ extension AppModel {
         lastProcesses = processes
         let agents = mergeAgentStatus(snapshots, processes: processes)
         var built = SessionBuilder.build(registry: registry, processes: processes,
-                                         embedded: pool.infos(processes: processes, ended: endedSessionIDs),
+                                         embedded: pool.infos(processes: processes, ended: endedSessionIDs, asleep: asleepTerminals),
                                          missing: missing, agents: agents)
         if trackEmbeddedAgents(built) {
             // 本轮刚发现有 agent 退出：带上 endedSessionIDs 重建，避免先闪一下「终端」。
             built = SessionBuilder.build(registry: registry, processes: processes,
-                                         embedded: pool.infos(processes: processes, ended: endedSessionIDs),
+                                         embedded: pool.infos(processes: processes, ended: endedSessionIDs, asleep: asleepTerminals),
                                          missing: missing, agents: agents)
         }
         // 没接到任何终端里的 Claude 后台任务各成一行（点它接回）。
@@ -237,6 +237,7 @@ extension AppModel {
 
         let uptime = ProcessInfo.processInfo.systemUptime
         if periodicPrune.due(now: uptime, fireFirst: true) { queue.async { HookStateReader.prune() } }
+        if periodicSleep.due(now: uptime) { sleepIdleSessions() }
         if periodicRefresh.due(now: uptime) {
             saveWorkspace()
             refreshHistory()
@@ -326,6 +327,8 @@ extension AppModel {
             guard case .embedded(let tid) = s.host else { continue }
             if s.kind.isAgent, s.status != .ended {
                 observedAgent.insert(tid)
+                // agent 又跑起来了（点开接上、或在终端里手敲的）：不再是休眠。
+                if asleepTerminals[tid] != nil { setAsleep(tid, nil) }
                 // 换了一种 agent：旧 sessionId 不再适用。
                 if knownKinds[tid] != s.kind { knownSessionIDs[tid] = nil }
                 knownKinds[tid] = s.kind

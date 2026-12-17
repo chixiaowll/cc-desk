@@ -8,9 +8,11 @@ import CCDeskCore
 ///     ccdesk inbox add --id ID --title T [--status draft|needs-you|replied|skipped|done] [--source S]
 ///                      [--platform slack|wechat|lark|email|… --conversation 频道/群 --sender 谁]  原消息从哪来
 ///                      [--body TEXT|--body-file F] [--reply TEXT|--reply-file F] [--link URL]  写一条（同 id 是更新）
+///                      [--note TEXT|--note-file F]  给你看的说明（记进右边 AI 助手栏，不改原消息）
 ///     ccdesk inbox update ID [--status …] [--title …] [--body…] [--reply…] [--link …]           只改给出的字段
 ///     ccdesk inbox get ID [--json] / ccdesk inbox list [--status S] [--source S] [--platform P] [--since DATE] [--limit N]
 ///     ccdesk inbox search 关键词… [同样的筛选] [--json]                                                     查历史
+///     ccdesk group create|read|post|members|roster|invite|done …                               专家团队的项目群
 ///     ccdesk notify TITLE [BODY] [--link URL]                                                  提醒一下（通知 + 手机推送）
 /// `--body-file -` 从标准输入读。写入时自动带上所在的会话（`CC_DESK_TERMINAL_ID`；后台跑的定时任务是 `CC_DESK_TASK_ID` 和
 /// `CC_DESK_SESSION_ID`）；来源默认是定时任务名（`CC_DESK_TASK`）。
@@ -21,12 +23,18 @@ enum CLICommand {
            ccdesk inbox add --id ID --title TITLE [--status draft|needs-you|replied|skipped|done] [--source NAME]
                             [--platform slack|wechat|wecom|lark|dingtalk|email|github|…] [--conversation WHERE]
                             [--sender WHO] [--body TEXT | --body-file FILE] [--reply TEXT | --reply-file FILE]
-                            [--link URL] [--json]
-           ccdesk inbox update ID [--status S] [--title T] [--body…] [--reply…] [--link URL] [--json]
+                            [--note TEXT | --note-file FILE] [--link URL] [--json]
+           ccdesk inbox update ID [--status S] [--title T] [--body…] [--reply…] [--note…] [--link URL] [--json]
            ccdesk inbox get ID [--json]
            ccdesk inbox list [--status S] [--source NAME] [--platform P] [--since YYYY-MM-DD] [--limit N] [--json]
            ccdesk inbox search WORDS… [--status S] [--source NAME] [--platform P] [--since YYYY-MM-DD] [--limit N] [--json]
            ccdesk notify TITLE [BODY] [--link URL]
+           ccdesk item add|list|show|comment|wait|ask|done|cancel|link …   机器人的承诺账本（ccdesk item --help）
+           ccdesk bot list|init|prepare|record|check-commitment|commit|tick …   机器人（ccdesk bot --help）
+           ccdesk group create NAME [--template 临时问答|查问题|项目|…] [--owner EXPERT] [--text TEXT | --text-file FILE]
+           ccdesk group read|members [--group ID] [--since MESSAGE_ID]
+           ccdesk group post TEXT [--mention NAME,…] [--file PATH,…] [--group ID]
+           ccdesk group roster | invite EXPERT --task TEXT | done --summary TEXT   (invite / done: the owner or you)
     """
 
     static func runIfRequested() {
@@ -44,12 +52,22 @@ enum CLICommand {
         case "activity": return activity(Array(args.dropFirst()))
         case "inbox": return inbox(Array(args.dropFirst()))
         case "notify": return notify(Array(args.dropFirst()))
+        case "group": return group(Array(args.dropFirst()))
+        case "item": return emit(BotCLI().item(Array(args.dropFirst())))
+        case "bot": return emit(BotCLI().bot(Array(args.dropFirst())))
         case "-h", "--help", "help":
             print(usage)
             return 0
         default:
             return fail()
         }
+    }
+
+    /// 机器人命令的输出（逻辑在 Core 的 BotCLI）。
+    static func emit(_ out: BotCLI.Output) -> Int32 {
+        if !out.stdout.isEmpty { FileHandle.standardOutput.write(Data(out.stdout.utf8)) }
+        if !out.stderr.isEmpty { FileHandle.standardError.write(Data(("ccdesk: " + out.stderr).utf8)) }
+        return out.code
     }
 
     static func fail(_ message: String? = nil) -> Int32 {

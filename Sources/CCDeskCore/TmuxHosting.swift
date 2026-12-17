@@ -115,16 +115,29 @@ public enum TmuxConfig {
         unbind -q -a -T prefix
 
         # 鼠标：滚轮进入 tmux 的复制模式翻看历史（每格一行，滚回底部自动退出）；程序自己要鼠标时原样转发。
-        # 拖选在复制模式里选择，松开即复制到系统剪贴板；按住 Shift 拖选则是 SwiftTerm 自己的选择。
+        # 拖选在复制模式里选择，松开即复制到系统剪贴板（双击选词、三击选行同样）；往上翻着时复制完停在原处，
+        # 在最底下时复制完退出复制模式（接着打字不被复制模式接走）。按住 Shift 拖选则是 SwiftTerm 自己的选择。
         set -g mouse on
         unbind -n MouseDown3Pane
         unbind -n M-MouseDown3Pane
         bind -n WheelUpPane if -F '#{||:#{pane_in_mode},#{mouse_any_flag}}' { send -M } { copy-mode -e; send -X scroll-up }
         bind -T copy-mode WheelUpPane send -N 1 -X scroll-up
         bind -T copy-mode WheelDownPane send -N 1 -X scroll-down
-        bind -T copy-mode MouseDragEnd1Pane send -X copy-pipe-and-cancel
+        bind -T copy-mode MouseDragEnd1Pane if -F '#{scroll_position}' { send -X copy-pipe } { send -X copy-pipe-and-cancel }
+        bind -T copy-mode DoubleClick1Pane { select-pane; send -X select-word; run -d0.3; if -F '#{scroll_position}' { send -X copy-pipe } { send -X copy-pipe-and-cancel } }
+        bind -T copy-mode TripleClick1Pane { select-pane; send -X select-line; run -d0.3; if -F '#{scroll_position}' { send -X copy-pipe } { send -X copy-pipe-and-cancel } }
 
         """
+    }
+}
+
+/// `paneWantsMouse` 的结果：只有 Claude 自己接管了鼠标（全屏显示）时才算，别的程序不碰。
+public enum TmuxPaneMouse {
+    public static func isClaudeFullscreen(_ output: String) -> Bool {
+        let parts = output.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ", maxSplits: 1)
+        guard parts.count == 2, parts[0] == "1" else { return false }
+        let name = parts[1].lowercased()
+        return name == "claude" || name == "claude.exe"
     }
 }
 
@@ -247,6 +260,16 @@ public struct TmuxCommand: Equatable, Sendable {
     }
 
     /// 窗格在复制模式（滚轮翻看历史）时退出复制模式，否则什么都不做（不在状态行报错）。
+    /// 窗格里程序是否接管了鼠标，以及程序名（输出「<0|1> <命令>」，见 TmuxPaneMouse）。
+    public func paneWantsMouse(terminalID: UUID) -> [String] {
+        base + ["display-message", "-p", "-t", TmuxNaming.paneTarget(for: terminalID), "#{mouse_any_flag} #{pane_current_command}"]
+    }
+
+    /// 把一串字节原样交给窗格里的程序（不经过 tmux 对外层终端鼠标事件的处理）。
+    public func sendLiteral(terminalID: UUID, text: String) -> [String] {
+        base + ["send-keys", "-t", TmuxNaming.paneTarget(for: terminalID), "-l", text]
+    }
+
     public func cancelCopyMode(terminalID: UUID) -> [String] {
         let target = TmuxNaming.paneTarget(for: terminalID)
         return base + ["if-shell", "-F", "-t", target, "#{pane_in_mode}", "send-keys -X -t '\(target)' cancel"]

@@ -49,6 +49,12 @@ final class TranscriptIndexTests: ZhHansTestCase {
         XCTAssertEqual(items.map(\.kind), [.claude, .claude])
     }
 
+    func testHistoryExcludesTeamGroupSessions() {
+        writeTranscript(project: "p1", sessionID: "team", cwd: TeamPaths.groupsRoot.path + "/2026-11-05 点击率下降")
+        writeTranscript(project: "p2", sessionID: "mine", cwd: "/r/a")
+        XCTAssertEqual(TranscriptIndex(root: root).history(excluding: []).map(\.sessionID), ["mine"])
+    }
+
     func testHistoryExcludesLiveSessions() {
         writeTranscript(project: "p1", sessionID: "live-one", cwd: "/r/a", mtime: Date(timeIntervalSince1970: 1000))
         writeTranscript(project: "p1", sessionID: "history-one", cwd: "/r/a", mtime: Date(timeIntervalSince1970: 1000))

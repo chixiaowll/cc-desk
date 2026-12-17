@@ -12,6 +12,7 @@ struct SettingsPushSection: View {
     @AppStorage(PushSettings.onFinishedKey) private var onFinished = false
     @AppStorage(PushSettings.conditionKey) private var condition = PushCondition.whenAway.rawValue
     @AppStorage(PushSettings.includeReasonKey) private var includeReason = true
+    @AppStorage(PushSettings.alsoBarkKey) private var alsoBark = false
     /// 输入框里的密钥；停止输入 0.5 秒后（以及离开设置页、发送测试时）只把变了的项写回 Keychain。
     @State private var draft = PushSecrets()
     @State private var saveError: String?
@@ -44,6 +45,13 @@ struct SettingsPushSection: View {
                         .textFieldStyle(.roundedBorder).frame(width: 260)
                 }
                 SettingsNote(text: L("settings.push.ntfy.note"))
+                Toggle(L("settings.push.alsoBark"), isOn: $alsoBark)
+                if alsoBark {
+                    LabeledContent(L("settings.push.bark.key")) {
+                        SecureField("", text: $draft.barkDeviceKey).textFieldStyle(.roundedBorder).frame(width: 260)
+                    }
+                }
+                SettingsNote(text: L("settings.push.alsoBark.note"))
             case .webhook:
                 LabeledContent(L("settings.push.webhook.url")) {
                     TextField("", text: $draft.webhookURL, prompt: Text(verbatim: "https://"))
@@ -87,7 +95,7 @@ struct SettingsPushSection: View {
 
     /// 当前界面上的推送设置（判断是否要提醒明文发送密钥）。
     private var currentSettings: PushSettings {
-        PushSettings(provider: selected, barkServer: barkServer, ntfyServer: ntfyServer)
+        PushSettings(provider: selected, barkServer: barkServer, ntfyServer: ntfyServer, alsoBark: alsoBark)
     }
 
     private func serverField(_ text: Binding<String>, placeholder: String) -> some View {

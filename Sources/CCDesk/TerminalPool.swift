@@ -7,11 +7,49 @@ final class DetectingTerminalView: LocalProcessTerminalView {
     var onOutput: (() -> Void)?
     /// 鼠标在终端里按下（分屏时点哪个窗格就选中哪个，设计 §20）。
     var onMouseDown: (() -> Void)?
+    /// 右键菜单（在这个终端的目录里新建终端 / 会话、分屏）。SwiftTerm 自己不处理右键，不会和终端里的程序抢。
+    var contextMenu: (() -> NSMenu?)?
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        onMouseDown?()
+        return contextMenu?() ?? super.menu(for: event)
+    }
+
     /// ⌘-点击：(终端视图, 点击行的文字, 列, 是否按着 ⇧) -> 是否已处理（识别出存在的文件）。
     /// 未处理时照常交给 SwiftTerm（URL / OSC 8 链接、选择、tmux 鼠标模式不受影响）。
     static var pathClickHandler: ((DetectingTerminalView, String, Int, Bool) -> Bool)?
     /// 按下时已处理的 ⌘-点击：吞掉对应的松开，不再交给 SwiftTerm / tmux。
     private var swallowMouseUp = false
+
+    /// 点开 URL 前撤掉 SwiftTerm 把下一行列表符号拼进链接末尾的情况（`…?ref=master-`，见 `TerminalLinks`）。
+    override func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {
+        let terminal = getTerminal()
+        let rows = (0..<terminal.rows).map { row -> String in
+            guard let line = terminal.getLine(row: row) else { return "" }
+            let cells = (0..<line.count).map { i -> (character: Character, width: Int) in
+                let cell = line[i]
+                return (cell.getCharacter(), Int(cell.width))
+            }
+            return TerminalPaths.lineText(cells)
+        }
+        let trimmed = TerminalLinks.trimJoinedListMarker(link, rows: rows)
+        // 指向本机文件但文件不存在（agent 省了一两层目录、或者目录搬过）：往下找一找，找不到就说一声，不再什么都不发生
+        if let path = MissingFileLink.localPath(trimmed), !FileManager.default.fileExists(atPath: path) {
+            switch MissingFileLink.resolve(path) {
+            case .found(let real):
+                NSWorkspace.shared.open(URL(fileURLWithPath: real))
+            case .ambiguous(let hits):
+                NSWorkspace.shared.activateFileViewerSelecting(hits.map { URL(fileURLWithPath: $0) })
+            case .missing(let dir):
+                let alert = NSAlert()
+                alert.messageText = L("terminal.link.missing.title")
+                alert.informativeText = L("terminal.link.missing.body", (path as NSString).lastPathComponent, dir)
+                alert.runModal()
+            }
+            return
+        }
+        super.requestOpenLink(source: source, link: trimmed, params: params)
+    }
 
     override func dataReceived(slice: ArraySlice<UInt8>) {
         super.dataReceived(slice: slice)
@@ -229,6 +267,9 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate {
 
     /// 应答 Claude Code / Codex 的权限对话框（对话模式、助手工具、通知按钮共用）；调用方负责先确认正在等批准。
     func respondToPermission(approve: Bool) {
+        if case .tmux(let host, _) = backend, host.isClaudeFullscreen(terminalID: id) {
+            host.sendLiteral(terminalID: id, text: PermissionPrompt.scrollToBottom)
+        }
         sendKeys(PermissionPrompt.keys(approve: approve))
     }
 
@@ -312,6 +353,31 @@ final class EmbeddedTerminal: NSObject, LocalProcessTerminalViewDelegate {
     /// 必须在主线程调用（SwiftTerm 在主线程写缓冲区）。
     private func bottomScreenText() -> String {
         Self.bottomText(of: view.getTerminal())
+    }
+
+    /// 当前一屏的纯文本，暗色（dim）的字换成空格：Claude 输入框里灰色的建议文字是 dim 的，不算用户打了没发的字。
+    /// 空闲休眠看输入框、状态栏用。在主线程调用。
+    func currentScreenText() -> String {
+        let terminal = view.getTerminal()
+        let top = terminal.buffer.totalLinesTrimmed
+        guard terminal.getScrollInvariantLine(row: top) != nil else { return "" }
+        var lo = top, hi = top + (1 << 24)
+        while lo < hi {
+            let mid = lo + (hi - lo + 1) / 2
+            if terminal.getScrollInvariantLine(row: mid) != nil { lo = mid } else { hi = mid - 1 }
+        }
+        var lines: [String] = []
+        for row in max(top, lo - terminal.rows + 1)...lo {
+            guard let line = terminal.getScrollInvariantLine(row: row) else { continue }
+            var text = ""
+            for i in 0..<line.count {
+                let cell = line[i]
+                guard cell.width > 0 else { continue }
+                text.append(cell.attribute.style.contains(.dim) ? " " : cell.getCharacter())
+            }
+            lines.append(text.replacingOccurrences(of: "\u{0}", with: " "))
+        }
+        return lines.joined(separator: "\n")
     }
 
     /// 助手的 read_screen：底部 `lines` 行纯文本（可超过一屏，含回滚区）。在主线程调用，completion 也在主线程。
@@ -444,12 +510,12 @@ final class TerminalPool {
     }
 
     /// ended：agent 已退出的终端 -> 最近的 sessionId、agent 种类与退出时间。
-    func infos(processes: ProcessTable, ended: [UUID: EndedSession] = [:]) -> [EmbeddedTerminalInfo] {
+    func infos(processes: ProcessTable, ended: [UUID: EndedSession] = [:], asleep: [UUID: AsleepSession] = [:]) -> [EmbeddedTerminalInfo] {
         terminals.map {
             EmbeddedTerminalInfo(id: $0.id, cwd: $0.cwd, tty: processes.tty(of: $0.ttyPID),
                                  title: $0.title, createdAt: $0.createdAt,
                                  lastSessionID: ended[$0.id]?.id, lastKind: ended[$0.id]?.kind ?? .claude,
-                                 endedAt: ended[$0.id]?.at)
+                                 endedAt: asleep[$0.id]?.shownAt ?? ended[$0.id]?.at, asleep: asleep[$0.id] != nil)
         }
     }
 

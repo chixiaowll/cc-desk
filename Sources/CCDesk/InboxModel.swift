@@ -10,6 +10,8 @@ final class InboxModel: ObservableObject {
     enum Filter: String, CaseIterable {
         /// 要你出手的：待审批、需要你决定，以及等批准的会话。
         case attention
+        /// 还没做完的待办（和消息回没回无关）。
+        case todo
         case replied, skipped, all
     }
 
@@ -31,7 +33,7 @@ final class InboxModel: ObservableObject {
     @Published private(set) var awaiting: [String: Bool] = [:]
 
     weak var model: AppModel?
-    private var db: InboxDatabase?
+    private(set) var db: InboxDatabase?
     private var byID: [String: InboxItem] = [:]
     private var seq: Int64 = 0
     private var noticeID: Int64 = 0
@@ -39,6 +41,41 @@ final class InboxModel: ObservableObject {
     private var window: NSWindow?
 
     var attentionCount: Int { items.filter { Inbox.needsAttention($0.status) }.count }
+    var todoCount: Int { items.filter(\.hasOpenTodo).count }
+
+    // MARK: 待办
+
+    /// 记成待办（手动，或改它的内容 / 期限）。
+    func setTodo(_ item: InboxItem, text: String, due: Date?) {
+        var updated = item
+        updated.todo = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        updated.todoDue = due.map(InboxTodo.day) ?? ""
+        updated.todoDoneAt = ""
+        add(updated)
+    }
+
+    func completeTodo(_ item: InboxItem, done: Bool = true) {
+        var updated = item
+        updated.todoDoneAt = done ? ISO8601DateFormatter().string(from: Date()) : ""
+        add(updated)
+    }
+
+    /// 不是待办（识别错了，或不用做了）。
+    func clearTodo(_ item: InboxItem) {
+        var updated = item
+        updated.todo = ""
+        updated.todoDue = ""
+        updated.todoDoneAt = ""
+        add(updated)
+    }
+
+    /// 每天早上提醒一次还没做完的待办。
+    private func remindTodos() {
+        let key = "inboxTodoDigestDay"
+        guard let digest = InboxTodo.digest(items, now: Date(), lastDay: UserDefaults.standard.string(forKey: key)) else { return }
+        UserDefaults.standard.set(InboxTodo.day(Date()), forKey: key)
+        model?.notifier.postInbox(title: digest.title, body: digest.body, itemID: InboxTodo.open(items).first?.id)
+    }
     var origins: [String] { Array(Set(items.map(Inbox.origin))).sorted() }
 
     func start() {
@@ -54,6 +91,32 @@ final class InboxModel: ObservableObject {
         t.tolerance = 0.5
         RunLoop.main.add(t, forMode: .common)
         timer = t
+        let c = Timer(timeInterval: 30 * 60, repeats: true) { [weak self] _ in self?.compactIdleSessions() }
+        c.tolerance = 60
+        RunLoop.main.add(c, forMode: .common)
+        compactTimer = c
+    }
+
+    private var compactTimer: Timer?
+    private static let compactedKey = "inboxSessionsCompactedAt"
+
+    /// 每天压缩一次（设计：一个人 / 一个线程一个长期会话，定期整理）：今天有过新消息、已经空闲半小时以上、
+    /// 今天还没压缩过的会话，发一条 /compact（说明保留什么）。要点另有这个人的笔记，压缩丢不了。
+    func compactIdleSessions(now: Date = Date()) {
+        guard let model, let db else { return }
+        var done = UserDefaults.standard.dictionary(forKey: Self.compactedKey) as? [String: Double] ?? [:]
+        let today = Calendar.current.startOfDay(for: now)
+        for item in db.list(source: "Slack", since: today) where item.terminalID != nil {
+            guard let terminal = terminal(for: item), let row = model.row(forTerminal: terminal.id),
+                  row.session.status == .idle, now.timeIntervalSince(row.session.statusChangedAt) > 30 * 60,
+                  item.updatedAt >= today else { continue }
+            let key = item.terminalID ?? item.id
+            if let last = done[key], Date(timeIntervalSince1970: last) >= today { continue }
+            terminal.send(text: Inbox.compactCommand, submit: true)
+            done[key] = now.timeIntervalSince1970
+            AssistantDiag.log("inbox: compacted the session of \(item.id)")
+        }
+        UserDefaults.standard.set(done.filter { now.timeIntervalSince1970 - $0.value < 7 * 86400 }, forKey: Self.compactedKey)
     }
 
     /// 从头读一遍（启动时）：不提醒已经在的。
@@ -76,9 +139,14 @@ final class InboxModel: ObservableObject {
                 continue
             }
             byID[item.id] = item
+            // 别的进程（处理它的会话用 `ccdesk inbox update --note`）可能往对话里加了话：下次看时重新读。
+            if conversations[item.id] != nil { conversations[item.id] = nil }
             if Inbox.becameActionable(item, old: old) { remind(item) }
+            // AI 自动回复发出去了：告诉你一声发了什么（拿不准改成草稿的走上面的提醒）。
+            if item.status == .replied, old?.status != .replied, autoRequested.remove(item.id) != nil { remindSent(item) }
             if item.status != old?.status { handedOff[item.id] = nil }
         }
+        remindTodos()
         let notices = db.notices(after: noticeID)
         noticeID = notices.last?.id ?? noticeID
         for (_, notice) in notices where Date().timeIntervalSince(notice.at) < 600 { remind(notice) }
@@ -99,9 +167,35 @@ final class InboxModel: ObservableObject {
         // 「Slack · 张三：拟好了回复」；不是消息的按写入它的。
         let from = ([Inbox.origin(item)] + (item.platform != nil ? [item.sender].compactMap { $0 } : [])).joined(separator: " · ")
         let title = item.status == .draft ? L("inbox.notify.draft", from) : L("inbox.notify.needsYou", from)
-        model?.notifier.postInbox(title: title, body: item.title, itemID: item.id)
-        model?.push.notice(.notice(title: title, body: item.title, source: Inbox.origin(item), url: item.link), key: item.id)
+        model?.notifier.postInbox(title: title, body: item.title, itemID: item.id, aiActions: Self.offersAI(item))
+        // 手机上（ntfy）也能直接点 AI 自动回复 / AI 拟回复。
+        let actions = Self.offersAI(item) ? [
+            PushAction(label: L("inbox.action.aiAuto"), command: PushReply.Command(auto: true, itemID: item.id).text),
+            PushAction(label: L("inbox.action.aiDraft"), command: PushReply.Command(auto: false, itemID: item.id).text),
+        ] : []
+        let push: (String?) -> Void = { [weak self] link in
+            self?.model?.push.notice(.notice(title: title, body: item.title, source: Inbox.origin(item), url: link ?? item.link,
+                                             actions: actions), key: item.id)
+        }
+        // 要往手机推送时，先在 Slack 里给自己发一条确认私信（开了的话），推送点开直接到它，回 1 / 2 就行。
+        if Self.offersAI(item), let model, model.slack.confirmsInSlack, model.push.wouldNotify() {
+            model.slack.confirm(item, completion: push)
+        } else {
+            push(nil)
+        }
         AssistantDiag.log("inbox: \(item.status.rawValue) from \(item.source)")
+    }
+
+    /// 你点了「AI 自动回复」、还没有结果的条目（只记在内存里）。
+    private var autoRequested: Set<String> = []
+
+    private func remindSent(_ item: InboxItem) {
+        let from = ([Inbox.origin(item)] + [item.sender].compactMap { $0 }).joined(separator: " · ")
+        let title = L("inbox.notify.autoSent", from)
+        let body = String((item.reply?.isEmpty == false ? item.reply ?? "" : item.title).prefix(300))
+        model?.notifier.postInbox(title: title, body: body, itemID: item.id)
+        model?.push.notice(.notice(title: title, body: body, source: Inbox.origin(item), url: item.link), key: item.id + ":sent")
+        AssistantDiag.log("inbox: auto reply sent for \(item.id)")
     }
 
     private func remind(_ notice: Inbox.Notice) {
@@ -146,8 +240,17 @@ final class InboxModel: ObservableObject {
     /// 后台任务写的接着那个会话再跑一次，它的回答回到这一条的对话里。你说的也记进对话。
     func respond(_ item: InboxItem, _ response: Inbox.Response) {
         let text = Inbox.message(response, for: item)
-        if let terminal = terminal(for: item) {
-            terminal.send(text: text, submit: true)
+        if item.taskID == Self.assistantTag {
+            awaiting[item.id] = true
+            wakeAssistant(item, text: text)
+        } else if let terminal = terminal(for: item) {
+            // 那个会话休眠 / 已结束了（终端里只剩 shell）：先接上，等它起来再把话发进去。
+            if let model, let row = model.row(forTerminal: terminal.id), row.session.status == .ended {
+                model.resumeEnded(row)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 10) { terminal.send(text: text, submit: true) }
+            } else {
+                terminal.send(text: text, submit: true)
+            }
         } else if let handOff = model?.scheduler.handOff(item, message: text) {
             awaiting[item.id] = handOff == .queued
         } else {
@@ -155,10 +258,143 @@ final class InboxModel: ObservableObject {
         }
         switch response {
         case .send(let reply): addMessage(InboxMessage(itemID: item.id, role: .you, text: L("inbox.chat.approved", reply)))
-        case .instruct(let words): addMessage(InboxMessage(itemID: item.id, role: .you, text: words))
+        case .instruct(let words), .followUp(let words): addMessage(InboxMessage(itemID: item.id, role: .you, text: words))
+        case .incoming: break  // 对方的话已经并进正文，对话里照常显示
         }
         handedOff[item.id] = Date()
         AssistantDiag.log("inbox: handed \(response.isSend ? "reply" : "instruction") to session for \(item.source)")
+    }
+
+    /// 这一条交给过的会话还在（开着，或休眠了能接上），或者在助理手里：新消息可以直接交给它。
+    func hasSession(_ item: InboxItem) -> Bool { terminal(for: item) != nil || item.taskID == Self.assistantTag }
+
+    // MARK: 助理（机器人）
+
+    static let assistantName = "助理"
+    /// 条目在助理手里（taskID 上的标记）。
+    static let assistantTag = "bot:助理"
+
+    static func assistantHome() -> BotHome? { (try? BotHome.named(assistantName, root: BotPaths.root())) ?? nil }
+
+    /// 后台叫醒助理：对话键 inbox:<条目 id>（同一线程 / 同一个人的消息是同一条，接着同一个会话）。
+    /// 它跑完的结论回到这一条的对话里。回复是它用 slackeye / ccdesk inbox 发的，所以带 --replies-via-tool。
+    private func wakeAssistant(_ item: InboxItem, text: String) {
+        guard let home = Self.assistantHome() else {
+            agentReplied(item.id, text: L("inbox.ai.assistant.missing"), failed: true)
+            return
+        }
+        let tmp = home.directory.appendingPathComponent("tmp", isDirectory: true)
+        try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
+        let safe = item.id.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
+        let file = tmp.appendingPathComponent("inbox-\(safe)-\(Int(Date().timeIntervalSince1970 * 1000)).md")
+        do { try text.write(to: file, atomically: true, encoding: .utf8) } catch {
+            agentReplied(item.id, text: "\(error)", failed: true)
+            return
+        }
+        var args = ["bot", "wake", Self.assistantName, "--key", "inbox:" + item.id, "--source", (item.platform ?? "inbox").lowercased(),
+                    "--text-file", file.path, "--replies-via-tool"]
+        if let link = item.link { args += ["--source-url", link] }
+        if let sender = item.sender { args += ["--from-name", sender] }
+        let cli = CLICommand.binDirectory.appendingPathComponent("ccdesk").path
+        let id = item.id
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result = ProcessRunner.capture(cli, args, environment: nil, cwd: nil, timeout: 2 * 3600, maxOutputBytes: 400_000)
+            var final = "", failed = true
+            if case .exited(let out) = result {
+                let last = out.stdout.split(separator: "\n").last.map(String.init) ?? ""
+                if let data = last.data(using: .utf8), let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+                    failed = (obj["ok"] as? Bool) != true
+                    final = (obj["final"] as? String) ?? ""
+                    if failed { final = (obj["error"] as? String) ?? out.stderr }
+                } else {
+                    final = out.stderr.isEmpty ? out.stdout : out.stderr
+                }
+            } else {
+                final = L("inbox.ai.assistant.timeout")
+            }
+            try? FileManager.default.removeItem(at: file)
+            DispatchQueue.main.async { self?.agentReplied(id, text: String(final.suffix(6000)), failed: failed) }
+        }
+    }
+
+    /// 能不能在这里直接回复（Slack 的消息，且装了 slackeye）。
+    func canReplyDirectly(_ item: InboxItem) -> Bool {
+        SlackListen.replyArguments(for: item, text: "x") != nil && SlackListen.executable() != nil
+    }
+
+    /// 直接回复：你打的字原样用 slackeye 发到 Slack，不经过任何模型。发出去的这句由实时消息带回来显示在对话里。
+    /// `completion` 在主线程：nil 为成功，否则是出错信息。
+    func replyDirectly(_ item: InboxItem, text: String, completion: @escaping (String?) -> Void) {
+        guard let args = SlackListen.replyArguments(for: item, text: text), let tool = SlackListen.executable() else {
+            return completion(L("inbox.direct.unavailable"))
+        }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let result = ProcessRunner.capture(tool, args, environment: nil, cwd: nil, timeout: 30, maxOutputBytes: 20_000)
+            var failure: String?
+            if case .exited(let out) = result {
+                if out.status != 0 {
+                    let detail = (out.stderr.isEmpty ? out.stdout : out.stderr).trimmingCharacters(in: .whitespacesAndNewlines)
+                    failure = detail.isEmpty ? L("inbox.direct.failed") : String(detail.suffix(200))
+                }
+            } else {
+                failure = L("inbox.direct.failed")
+            }
+            AssistantDiag.log("inbox: direct reply to \(item.id) \(failure == nil ? "sent" : "failed")")
+            DispatchQueue.main.async { completion(failure) }
+        }
+    }
+
+    /// 让 AI 处理这一条：新开一个 Claude 会话（侧栏里看得到，可以随时进去干预），把这一条交给它，
+    /// 并把会话记在条目上——之后的「批准并回复」「和它对话」「转到会话」都走这个会话。
+    func askAI(_ item: InboxItem, _ request: Inbox.AIRequest, extra: String? = nil) {
+        guard let model, let db else { return }
+        // 有「助理」机器人时交给它（后台叫醒，同一条接着同一个会话；要查的派「查问题」，要改代码的派「开发」）
+        if Self.assistantHome() != nil {
+            let prompt = L("inbox.ai.assistant.head") + "\n\n"
+                + Inbox.aiPrompt(request, for: item, cli: CLICommand.binDirectory.appendingPathComponent("ccdesk").path)
+                + (extra.map { "\n" + L("inbox.ai.extra", $0) } ?? "")
+            var owned = item
+            owned.taskID = Self.assistantTag
+            _ = try? db.save(owned)
+            if request == .autoReply { autoRequested.insert(item.id) } else { autoRequested.remove(item.id) }
+            handedOff[item.id] = Date()
+            awaiting[item.id] = true
+            addMessage(InboxMessage(itemID: item.id, role: .you,
+                                    text: request == .draft ? L("inbox.ai.asked.draft")
+                                        : request == .command ? L("inbox.ai.asked.command") : L("inbox.ai.asked.auto")))
+            wakeAssistant(owned, text: prompt)
+            AssistantDiag.log("inbox: asked assistant bot to \(request) \(item.id)")
+            return
+        }
+        let directory = request == .command ? Inbox.commandDirectory() : Inbox.aiDirectory()
+        try? FileManager.default.createDirectory(atPath: directory, withIntermediateDirectories: true)
+        let prompt = Inbox.aiPrompt(request, for: item, cli: CLICommand.binDirectory.appendingPathComponent("ccdesk").path)
+            + (extra.map { "\n" + L("inbox.ai.extra", $0) } ?? "")
+        let launch = Inbox.aiLaunchCommand(prompt: prompt, model: request == .command ? Inbox.commandModel : Inbox.aiModel)
+        guard let tid = model.newSession(cwd: directory, kind: .claude, command: launch, select: false) else { return }
+        var owned = item
+        owned.terminalID = tid.uuidString
+        _ = try? db.save(owned)
+        if request == .autoReply { autoRequested.insert(item.id) } else { autoRequested.remove(item.id) }
+        handedOff[item.id] = Date()
+        addMessage(InboxMessage(itemID: item.id, role: .you,
+                                text: request == .draft ? L("inbox.ai.asked.draft")
+                                    : request == .command ? L("inbox.ai.asked.command") : L("inbox.ai.asked.auto")))
+        AssistantDiag.log("inbox: asked AI to \(request) \(item.id) in \(tid.uuidString)")
+    }
+
+    /// 通知上点的「AI 自动回复 / AI 拟回复」：条目还在、还没交给别的会话时才处理。
+    /// 返回 false：这一条已经不在等你（处理过了、已经有会话在管）。
+    @discardableResult
+    func askAI(id: String, _ request: Inbox.AIRequest) -> Bool {
+        guard let item = db?.item(id), Self.offersAI(item) else { return false }
+        askAI(item, request)
+        return true
+    }
+
+    /// 可以交给 AI 处理：别人从某个平台发来、还在等你、没有会话或定时任务在管的。
+    static func offersAI(_ item: InboxItem) -> Bool {
+        item.platform != nil && item.status == .needsYou && item.terminalID == nil && item.taskID == nil
     }
 
     /// 这一条的对话（第一次看时从数据库读）。
@@ -233,7 +469,7 @@ final class InboxModel: ObservableObject {
             if window.isMiniaturized { window.deminiaturize(nil) }
             window.makeKeyAndOrderFront(nil)
         } else if let model {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 980, height: 640),
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 680),
                                   styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                   backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
@@ -241,7 +477,7 @@ final class InboxModel: ObservableObject {
             window.tabbingMode = .disallowed
             window.identifier = NSUserInterfaceItemIdentifier("inbox")
             window.title = L("inbox.title")
-            window.minSize = NSSize(width: 760, height: 440)
+            window.minSize = NSSize(width: 960, height: 480)
             let content = NSHostingView(rootView: InboxWindowContent(inbox: self, model: model).uiScaleRoot())
             content.sizingOptions = []
             window.contentView = content

@@ -131,7 +131,7 @@ final class TmuxHost: @unchecked Sendable {
         let args = command.newSession(
             terminalID: terminalID, cwd: cwd, cols: cols, rows: rows,
             environment: ["CC_DESK": "1", "CC_DESK_TERMINAL_ID": terminalID.uuidString,
-                          "COLORFGBG": colorScheme.colorFGBG],
+                          "COLORFGBG": colorScheme.colorFGBG].merging(LaunchSpec.agentEnvironment) { _, new in new },
             command: TmuxCommand.paneCommand(shell: shell, command: shellCommand))
         if let output = run(args, timeout: 1.5), output.ok, let pane = TmuxListing.parsePanes(output.stdout).first {
             return pane
@@ -172,6 +172,15 @@ final class TmuxHost: @unchecked Sendable {
 
     func cancelCopyMode(terminalID: UUID) {
         _ = run(command.cancelCopyMode(terminalID: terminalID))
+    }
+
+    func sendLiteral(terminalID: UUID, text: String) {
+        _ = run(command.sendLiteral(terminalID: terminalID, text: text))
+    }
+
+    /// 窗格里是不是全屏显示的 Claude（它接管了鼠标，自己处理滚轮翻页）。
+    func isClaudeFullscreen(terminalID: UUID) -> Bool {
+        TmuxPaneMouse.isClaudeFullscreen(run(command.paneWantsMouse(terminalID: terminalID))?.stdout ?? "")
     }
 
     /// 窗格是否在复制模式（滚轮翻看历史中）。

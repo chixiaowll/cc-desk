@@ -29,6 +29,7 @@ struct SettingsNotificationsTab: View {
                 SettingsNote(text: L("settings.notify.note"))
             }
             SettingsPushSection(push: model.push)
+            SlackListenSection(slack: model.slack)
         }
         .onAppear(perform: refresh)
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in refresh() }
@@ -46,5 +47,37 @@ struct SettingsNotificationsTab: View {
 
     private func refresh() {
         model.notifier.authorization { authorization = $0 }
+    }
+}
+
+/// 设置 › 通知 › Slack 实时消息（可选，需要本机装了 slackeye）。
+struct SlackListenSection: View {
+    @ObservedObject var slack: SlackListener
+    @AppStorage(InboxTodo.autoKey) private var autoTodo = false
+    @AppStorage(SlackListen.confirmKey) private var confirmInSlack = false
+    @AppStorage(SlackListen.commandKey) private var commandsInSlack = true
+
+    var body: some View {
+        Section(L("settings.slack.title")) {
+            Toggle(L("settings.slack.enable"), isOn: Binding(get: { slack.enabled }, set: { slack.enabled = $0 }))
+            LabeledContent(L("settings.slack.status")) { Text(status) }
+            SettingsNote(text: L("settings.slack.note"))
+            Toggle(L("settings.slack.confirm"), isOn: $confirmInSlack)
+            SettingsNote(text: L("settings.slack.confirm.note"))
+            Toggle(L("settings.slack.command"), isOn: $commandsInSlack)
+            SettingsNote(text: L("settings.slack.command.note"))
+            Toggle(L("settings.slack.todo"), isOn: $autoTodo)
+            SettingsNote(text: L("settings.slack.todo.note"))
+        }
+    }
+
+    private var status: String {
+        switch slack.state {
+        case .off: return L("settings.slack.state.off")
+        case .notInstalled: return L("settings.slack.state.notInstalled")
+        case .connecting: return L("settings.slack.state.connecting")
+        case .online(let workspace): return workspace.map { L("settings.slack.state.onlineIn", $0) } ?? L("settings.slack.state.online")
+        case .failed(let reason): return L("settings.slack.state.failed", reason)
+        }
     }
 }

@@ -119,6 +119,8 @@ struct HistoryPopoverRow: View {
 }
 
 /// 全局历史搜索面板（⌘⇧H / 工具栏时钟）：按「今天 / 昨天 / 更早」分组；↑↓ 选择、↩ 恢复、esc 关闭。
+/// 统一搜索（⇧⌘H，工具栏放大镜）：没输入时按天列历史会话；输入后依次是当前会话、机器人、单子、收件箱、历史会话。
+/// 上下键选、回车打开、esc 关。
 struct HistoryPalette: View {
     @Environment(\.uiScale) private var uiScale
     @ObservedObject var model: AppModel
@@ -126,19 +128,39 @@ struct HistoryPalette: View {
     @ObservedObject private var themes = ThemeStore.shared
     @State private var query = ""
     @State private var selection = 0
-    /// 按 agent 过滤；nil 为全部。
+    /// 按 agent 过滤（只对历史会话）；nil 为全部。
     @State private var agentFilter: AgentKind?
+
+    enum Hit: Identifiable {
+        case session(SidebarRow)
+        case bot(BotsModel.Summary)
+        case item(BotItem)
+        case inbox(InboxItem)
+        case history(HistoryEntry)
+
+        var id: String {
+            switch self {
+            case .session(let r): return "s:" + r.id
+            case .bot(let b): return "b:" + b.id
+            case .item(let i): return "i:\(i.id)"
+            case .inbox(let m): return "m:" + m.id
+            case .history(let e): return "h:" + e.id
+            }
+        }
+    }
 
     private struct Section: Identifiable {
         let label: String
-        let entries: [HistoryEntry]
+        let hits: [Hit]
         var id: String { label }
     }
+
+    static let perKind = 6
 
     var body: some View {
         let theme = themes.theme(for: colorScheme)
         let sections = makeSections()
-        let flat = sections.flatMap(\.entries)
+        let flat = sections.flatMap(\.hits)
         ZStack(alignment: .top) {
             theme.backdrop
                 .ignoresSafeArea()
@@ -151,7 +173,7 @@ struct HistoryPalette: View {
         .onExitCommand { close() }
     }
 
-    private func panel(theme: Theme, sections: [Section], flat: [HistoryEntry]) -> some View {
+    private func panel(theme: Theme, sections: [Section], flat: [Hit]) -> some View {
         let active = flat.indices.contains(selection) ? flat[selection].id : nil
         return VStack(spacing: 0) {
             HStack(spacing: 10) {
@@ -166,7 +188,7 @@ struct HistoryPalette: View {
                         selection = min(max(0, selection + delta), flat.count - 1)
                     },
                     onSubmit: {
-                        if flat.indices.contains(selection) { resume(flat[selection].item) }
+                        if flat.indices.contains(selection) { open(flat[selection]) }
                     },
                     onCancel: { close() })
                 KeyCap(text: "esc", theme: theme)
@@ -211,16 +233,15 @@ struct HistoryPalette: View {
                                     .padding(.horizontal, 10)
                                     .padding(.top, 10)
                                     .padding(.bottom, 4)
-                                ForEach(section.entries) { entry in
-                                    PaletteRow(entry: entry, active: entry.id == active, now: model.now, theme: theme,
-                                               showAgent: model.showAgentLabel)
-                                        .id(entry.id)
+                                ForEach(section.hits) { hit in
+                                    row(hit, active: hit.id == active, theme: theme)
+                                        .id(hit.id)
                                         .onHover { inside in
-                                            if inside, let index = flat.firstIndex(where: { $0.id == entry.id }) {
+                                            if inside, let index = flat.firstIndex(where: { $0.id == hit.id }) {
                                                 selection = index
                                             }
                                         }
-                                        .onTapGesture { resume(entry.item) }
+                                        .onTapGesture { open(hit) }
                                 }
                             }
                         }
@@ -237,7 +258,7 @@ struct HistoryPalette: View {
 
             HStack(spacing: 14) {
                 HStack(spacing: 3) { KeyCap(text: "↑", theme: theme); KeyCap(text: "↓", theme: theme); Text(L("history.hint.select")) }
-                HStack(spacing: 3) { KeyCap(text: "↩", theme: theme); Text(L("history.hint.resume")) }
+                HStack(spacing: 3) { KeyCap(text: "↩", theme: theme); Text(L("history.hint.open")) }
                 HStack(spacing: 3) { KeyCap(text: "esc", theme: theme); Text(L("history.hint.close")) }
                 Spacer()
             }
@@ -255,31 +276,104 @@ struct HistoryPalette: View {
         .onChange(of: query) { _, _ in selection = 0 }
     }
 
+    @ViewBuilder
+    private func row(_ hit: Hit, active: Bool, theme: Theme) -> some View {
+        switch hit {
+        case .history(let entry):
+            PaletteRow(entry: entry, active: active, now: model.now, theme: theme, showAgent: model.showAgentLabel)
+        case .session(let r):
+            SearchHitRow(icon: "terminal", title: r.displayName, tag: r.groupTitle, trailing: r.statusLabel, active: active, theme: theme)
+        case .bot(let b):
+            SearchHitRow(icon: "person.crop.circle.badge.checkmark", title: b.home.config.title, tag: L("bots.title"),
+                         trailing: b.needsYou > 0 ? L("bots.count.needsYou", b.needsYou) : L("bots.count.idle"), active: active, theme: theme)
+        case .item(let i):
+            SearchHitRow(icon: "checklist", title: "#\(i.id) \(i.title)", tag: i.bot,
+                         trailing: BotDetailColumnStatus.text(i.status), active: active, theme: theme)
+        case .inbox(let m):
+            SearchHitRow(icon: "tray", title: m.title, tag: m.sender ?? m.conversation ?? L("toolbar.more.inbox"),
+                         trailing: RelativeTime.short(from: m.updatedAt, now: model.now), active: active, theme: theme)
+        }
+    }
+
     /// 估算列表内容高度，使面板随内容收缩（最大 560）。
     private func contentHeight(sections: [Section]) -> CGFloat {
         14 + CGFloat(sections.count) * uiScale.metric(28)
-            + CGFloat(sections.reduce(0) { $0 + $1.entries.count }) * uiScale.metric(36)
+            + CGFloat(sections.reduce(0) { $0 + $1.hits.count }) * uiScale.metric(36)
     }
 
     private func makeSections() -> [Section] {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        func hit(_ parts: String?...) -> Bool { parts.contains { ($0 ?? "").localizedCaseInsensitiveContains(q) } }
+        var out: [Section] = []
+        if !q.isEmpty {
+            let rows = model.groups.flatMap(\.rows).filter { hit($0.displayName, $0.groupTitle, $0.session.cwd) }
+            if !rows.isEmpty { out.append(Section(label: L("search.section.sessions"), hits: rows.prefix(Self.perKind).map { .session($0) })) }
+            let bots = model.bots.bots.filter { hit($0.home.config.title, $0.id) }
+            if !bots.isEmpty { out.append(Section(label: L("bots.title"), hits: bots.map { .bot($0) })) }
+            let items = model.bots.quickSearch(q, limit: Self.perKind)
+            if !items.isEmpty { out.append(Section(label: L("search.section.items"), hits: items.map { .item($0) })) }
+            let mails = model.inbox.items.filter { hit($0.title, $0.sender, $0.conversation, $0.body) }
+            if !mails.isEmpty { out.append(Section(label: L("toolbar.more.inbox"), hits: mails.prefix(Self.perKind).map { .inbox($0) })) }
+        }
         let entries = model.history.filter { entry in
             (agentFilter == nil || entry.item.kind == agentFilter)
-                && (query.isEmpty || (entry.item.title + entry.projectTitle).localizedCaseInsensitiveContains(query))
+                && (q.isEmpty || (entry.item.title + entry.projectTitle).localizedCaseInsensitiveContains(q))
         }
         let byID = Dictionary(entries.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        return HistoryGrouping.byDay(entries.map(\.item), now: model.now).map { group in
-            Section(label: group.label, entries: group.items.compactMap { byID[$0.id] })
+        if q.isEmpty {
+            out += HistoryGrouping.byDay(entries.map(\.item), now: model.now).map { group in
+                Section(label: group.label, hits: group.items.compactMap { byID[$0.id] }.map { .history($0) })
+            }
+        } else if !entries.isEmpty {
+            out.append(Section(label: L("search.section.history"), hits: entries.map { .history($0) }))
         }
+        return out
     }
 
-    private func resume(_ item: HistoryItem) {
+    private func open(_ hit: Hit) {
         model.showHistoryPalette = false
-        model.resumeHistory(item)
+        switch hit {
+        case .history(let e): model.resumeHistory(e.item)
+        case .session(let r): model.activateRevealing(r)
+        case .bot(let b): model.bots.showWindow(select: b.id)
+        case .item(let i): model.bots.showWindow(select: i.bot, item: i.id)
+        case .inbox(let m): model.inbox.showWindow(select: m.id)
+        }
     }
 
     private func close() {
         model.showHistoryPalette = false
         model.focusSelectedTerminal()
+    }
+}
+
+/// 统一搜索里非历史的一行：图标、标题、标签（项目 / 机器人 / 发件人）、右侧状态。
+struct SearchHitRow: View {
+    @Environment(\.uiScale) private var uiScale
+    let icon: String
+    let title: String
+    let tag: String
+    let trailing: String
+    let active: Bool
+    let theme: Theme
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon).uiFont(size: 12).foregroundStyle(theme.fg3).frame(width: 16)
+            Text(title).uiFont(size: 13).foregroundStyle(theme.fg1).lineLimit(1).truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Text(PaletteRow.tagText(tag, scale: uiScale)).uiFont(size: 11).foregroundStyle(theme.fg2).lineLimit(1).fixedSize()
+                .padding(.horizontal, 6).padding(.vertical, 1)
+                .background(RoundedRectangle(cornerRadius: 5).fill(theme.chip))
+            Text(active ? L("history.row.openHint") : trailing)
+                .uiFont(size: 11, weight: active ? .semibold : .regular)
+                .foregroundStyle(active ? theme.action : theme.fg3)
+                .frame(minWidth: uiScale.metric(40), alignment: .trailing)
+        }
+        .padding(.horizontal, 10)
+        .frame(height: uiScale.metric(36))
+        .background(RoundedRectangle(cornerRadius: 8).fill(active ? theme.hover : Color.clear))
+        .contentShape(Rectangle())
     }
 }
 

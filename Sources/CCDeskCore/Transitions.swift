@@ -183,4 +183,8 @@ public enum PermissionPrompt {
     public static func keys(approve: Bool) -> String {
         approve ? "\r" : "\u{1b}"
     }
+
+    /// Claude 全屏显示时，往上翻着的画面里对话框不认回车（实测）：先发一串滚轮向下（SGR 鼠标，已在底部时没有效果）
+    /// 回到底部。只在程序接管了鼠标时发，否则这些字节会被当成输入。
+    public static let scrollToBottom = String(repeating: "\u{1b}[<65;1;1M", count: 60)
 }

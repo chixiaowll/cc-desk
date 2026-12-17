@@ -112,10 +112,12 @@ public struct AgentSession: Identifiable, Equatable, Sendable {
     public var statusChangedAt: Date
     /// 回复已结束但仍有后台任务在跑（Claude 注册表的 `"shell"`，按处理中算）。只在 status 为 `.working` 时有意义。
     public var backgroundWork: Bool
+    /// 已结束的这一行是 CC Desk 空闲休眠让它退出的（显示「休眠」，选中时自动接上）。只在 status 为 `.ended` 时有意义。
+    public var asleep: Bool
 
     public init(id: String, kind: AgentKind, sessionID: String?, pid: Int32?, tty: String?,
                 cwd: String, name: String, nameIsDerived: Bool, host: SessionHost,
-                status: AgentStatus, statusChangedAt: Date, backgroundWork: Bool = false) {
+                status: AgentStatus, statusChangedAt: Date, backgroundWork: Bool = false, asleep: Bool = false) {
         self.id = id
         self.kind = kind
         self.sessionID = sessionID
@@ -128,6 +130,7 @@ public struct AgentSession: Identifiable, Equatable, Sendable {
         self.status = status
         self.statusChangedAt = statusChangedAt
         self.backgroundWork = backgroundWork
+        self.asleep = asleep
     }
 
     /// 是否显示「后台任务」提示。

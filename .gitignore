@@ -3,3 +3,6 @@ build/
 .swiftpm/
 *.xcodeproj
 .DS_Store
+
+# 本机笔记、业务相关的设计稿（不进仓库）
+.local/

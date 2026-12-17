@@ -27,6 +27,7 @@ public struct PushSettings: Equatable, Sendable {
     public static let onFinishedKey = "pushOnFinished"
     public static let conditionKey = "pushCondition"
     public static let includeReasonKey = "pushIncludeReason"
+    public static let alsoBarkKey = "pushAlsoBark"
 
     public static let defaultBarkServer = "https://api.day.app"
     public static let defaultNtfyServer = "https://ntfy.sh"
@@ -39,10 +40,12 @@ public struct PushSettings: Equatable, Sendable {
     public var condition: PushCondition
     /// 推送正文里带上等待原因（要批准的命令）；关闭时只说「等批准」（命令可能含路径、主机名等敏感内容）。
     public var includeReason: Bool
+    /// 选了 ntfy 时同时也发一份到 Bark（从 Bark 换到 ntfy 的过渡期两边都收）。
+    public var alsoBark: Bool
 
     public init(provider: PushProvider = .none, barkServer: String = PushSettings.defaultBarkServer,
                 ntfyServer: String = PushSettings.defaultNtfyServer, onWaiting: Bool = true, onFinished: Bool = false,
-                condition: PushCondition = .whenAway, includeReason: Bool = true) {
+                condition: PushCondition = .whenAway, includeReason: Bool = true, alsoBark: Bool = false) {
         self.provider = provider
         self.barkServer = barkServer
         self.ntfyServer = ntfyServer
@@ -50,6 +53,13 @@ public struct PushSettings: Equatable, Sendable {
         self.onFinished = onFinished
         self.condition = condition
         self.includeReason = includeReason
+        self.alsoBark = alsoBark
+    }
+
+    /// 这次要发给哪些服务：所选的那个；选了 ntfy、开着「同时也发到 Bark」且填过设备 Key 时再加上 Bark。
+    public func providers(_ secrets: PushSecrets) -> [PushProvider] {
+        guard provider != .none else { return [] }
+        return provider == .ntfy && alsoBark && !secrets.barkDeviceKey.isEmpty ? [.ntfy, .bark] : [provider]
     }
 
     public static func load(_ defaults: UserDefaults = .standard) -> PushSettings {
@@ -64,15 +74,18 @@ public struct PushSettings: Equatable, Sendable {
             onWaiting: defaults.object(forKey: onWaitingKey) as? Bool ?? true,
             onFinished: defaults.object(forKey: onFinishedKey) as? Bool ?? false,
             condition: PushCondition(rawValue: defaults.string(forKey: conditionKey) ?? "") ?? .whenAway,
-            includeReason: defaults.object(forKey: includeReasonKey) as? Bool ?? true)
+            includeReason: defaults.object(forKey: includeReasonKey) as? Bool ?? true,
+            alsoBark: defaults.bool(forKey: alsoBarkKey))
     }
 
     /// 设置里的提醒：密钥（ntfy 令牌 / Bark 设备 key）会以明文 http 发到不是本机的服务器。
     public func sendsSecretInPlaintext(_ secrets: PushSecrets) -> Bool {
-        switch provider {
-        case .none, .webhook: return false
-        case .bark: return !secrets.barkDeviceKey.isEmpty && Self.isPlainRemoteHTTP(barkServer)
-        case .ntfy: return !secrets.ntfyToken.isEmpty && Self.isPlainRemoteHTTP(ntfyServer)
+        providers(secrets).contains { provider in
+            switch provider {
+            case .none, .webhook: return false
+            case .bark: return !secrets.barkDeviceKey.isEmpty && Self.isPlainRemoteHTTP(barkServer)
+            case .ntfy: return !secrets.ntfyToken.isEmpty && Self.isPlainRemoteHTTP(ntfyServer)
+            }
         }
     }
 
@@ -165,6 +178,17 @@ public enum PushStatus: String, Sendable {
     var isUrgent: Bool { self == .waiting || self == .notice }
 }
 
+/// 推送上的操作按钮（只有 ntfy 支持）：在手机上点了以后，`command` 经 ntfy 的回传主题送回这台 Mac（见 `PushReply`）。
+public struct PushAction: Equatable, Sendable {
+    public let label: String
+    public let command: String
+
+    public init(label: String, command: String) {
+        self.label = label
+        self.command = command
+    }
+}
+
 /// 一条推送的内容：只有项目名、会话标题、状态和简短原因，不带对话内容。
 public struct PushMessage: Equatable, Sendable {
     /// 原因（如等待批准的命令）最多保留的字数。
@@ -178,6 +202,7 @@ public struct PushMessage: Equatable, Sendable {
     public let project: String
     public let status: PushStatus
     public let url: String?
+    public var actions: [PushAction] = []
 
     public init(title: String, body: String, session: String, project: String, status: PushStatus, url: String? = nil) {
         self.title = title
@@ -213,10 +238,14 @@ public struct PushMessage: Equatable, Sendable {
     }
 
     /// 收件箱 / `ccdesk notify` 的提醒（设计 §39）：标题和正文由写入方给，正文截短。
-    public static func notice(title: String, body: String, source: String, url: String? = nil) -> PushMessage {
-        PushMessage(title: SidebarBuilder.singleLine(title, maxLength: titleLimit),
-                    body: ApprovalNotification.body(body.isEmpty ? source : body, limit: reasonLimit),
-                    session: SidebarBuilder.singleLine(title, maxLength: titleLimit), project: source, status: .notice, url: url)
+    public static func notice(title: String, body: String, source: String, url: String? = nil,
+                              actions: [PushAction] = []) -> PushMessage {
+        var message = PushMessage(title: SidebarBuilder.singleLine(title, maxLength: titleLimit),
+                                  body: ApprovalNotification.body(body.isEmpty ? source : body, limit: reasonLimit),
+                                  session: SidebarBuilder.singleLine(title, maxLength: titleLimit), project: source,
+                                  status: .notice, url: url)
+        message.actions = actions
+        return message
     }
 }
 
@@ -317,9 +346,22 @@ public enum PushConfigError: Error, Equatable, Sendable {
 public enum PushRequestBuilder {
     public static let group = "CC Desk"
 
+    /// 这次要发的全部请求（见 `PushSettings.providers`）；没选服务时是一条 notConfigured。
+    public static func requests(_ message: PushMessage, settings: PushSettings,
+                                secrets: PushSecrets) -> [Result<PushRequest, PushConfigError>] {
+        let providers = settings.providers(secrets)
+        guard !providers.isEmpty else { return [.failure(.notConfigured)] }
+        return providers.map { request(message, provider: $0, settings: settings, secrets: secrets) }
+    }
+
     public static func request(_ message: PushMessage, settings: PushSettings,
                                secrets: PushSecrets) -> Result<PushRequest, PushConfigError> {
-        switch settings.provider {
+        request(message, provider: settings.provider, settings: settings, secrets: secrets)
+    }
+
+    static func request(_ message: PushMessage, provider: PushProvider, settings: PushSettings,
+                        secrets: PushSecrets) -> Result<PushRequest, PushConfigError> {
+        switch provider {
         case .none:
             return .failure(.notConfigured)
         case .bark:
@@ -340,6 +382,16 @@ public enum PushRequestBuilder {
             if let url = message.url { json["click"] = url }
             var headers: [String: String] = [:]
             if !secrets.ntfyToken.isEmpty { headers["Authorization"] = "Bearer \(secrets.ntfyToken)" }
+            // 操作按钮：点了以后手机把指令 POST 到回传主题，这台 Mac 订阅着它（ntfy 一条通知最多 3 个按钮）。
+            if !message.actions.isEmpty {
+                let reply = base.appendingPathComponent(PushReply.topic(secrets.ntfyTopic)).absoluteString
+                json["actions"] = message.actions.prefix(3).map { action -> [String: Any] in
+                    var button: [String: Any] = ["action": "http", "label": action.label, "url": reply, "method": "POST",
+                                                 "body": action.command, "clear": true]
+                    if !headers.isEmpty { button["headers"] = headers }
+                    return button
+                }
+            }
             return jsonRequest(base, json, headers: headers)
         case .webhook:
             guard !secrets.webhookURL.isEmpty else { return .failure(.missingWebhookURL) }
@@ -368,5 +420,66 @@ public enum PushRequestBuilder {
         var all = headers
         all["Content-Type"] = "application/json; charset=utf-8"
         return .success(PushRequest(url: url, method: "POST", headers: all, body: body))
+    }
+}
+
+/// 手机上点推送按钮后的回传（只有 ntfy）：按钮把指令 POST 到「<主题>-reply」，这台 Mac 一直订阅着它。
+/// Mac 是主动连出去的，所以手机用什么网络都能点。知道主题名才能推出回传主题，所以它和主题本身一样保密。
+public enum PushReply {
+    /// 手机上点的是哪个按钮、针对收件箱的哪一条。
+    public struct Command: Equatable, Sendable {
+        public let auto: Bool
+        public let itemID: String
+
+        public init(auto: Bool, itemID: String) {
+            self.auto = auto
+            self.itemID = itemID
+        }
+
+        /// 按钮里带的文字：「auto <id>」/「draft <id>」。
+        public var text: String { (auto ? "auto " : "draft ") + itemID }
+
+        public init?(_ text: String) {
+            let parts = text.trimmingCharacters(in: .whitespacesAndNewlines).split(separator: " ", maxSplits: 1)
+            guard parts.count == 2, parts[0] == "auto" || parts[0] == "draft", !parts[1].isEmpty else { return nil }
+            self.init(auto: parts[0] == "auto", itemID: String(parts[1]))
+        }
+    }
+
+    /// 回传流里的一行。
+    public struct Event: Equatable, Sendable {
+        public let id: String
+        public let command: Command?
+    }
+
+    /// 要订阅的地址和请求头。
+    public struct Endpoint: Equatable, Sendable {
+        public let stream: URL
+        public let headers: [String: String]
+
+        /// since：上次收到的消息编号或开始订阅的时间（Unix 秒），断线重连后补上中间漏掉的。
+        public func url(since: String?) -> URL {
+            guard let since, var parts = URLComponents(url: stream, resolvingAgainstBaseURL: false) else { return stream }
+            parts.queryItems = [URLQueryItem(name: "since", value: since)]
+            return parts.url ?? stream
+        }
+    }
+
+    public static func topic(_ main: String) -> String { main + "-reply" }
+
+    /// 选了 ntfy 且填了主题时才订阅。
+    public static func endpoint(settings: PushSettings, secrets: PushSecrets) -> Endpoint? {
+        guard settings.provider == .ntfy, !secrets.ntfyTopic.isEmpty,
+              let base = PushRequestBuilder.httpURL(settings.ntfyServer) else { return nil }
+        let stream = base.appendingPathComponent(topic(secrets.ntfyTopic)).appendingPathComponent("json")
+        return Endpoint(stream: stream,
+                        headers: secrets.ntfyToken.isEmpty ? [:] : ["Authorization": "Bearer \(secrets.ntfyToken)"])
+    }
+
+    /// 流里的一行 JSON；不是消息（open / keepalive）或没有编号时返回 nil。
+    public static func parse(line: String) -> Event? {
+        guard let object = (try? JSONSerialization.jsonObject(with: Data(line.utf8))) as? [String: Any],
+              object["event"] as? String == "message", let id = object["id"] as? String, !id.isEmpty else { return nil }
+        return Event(id: id, command: (object["message"] as? String).flatMap(Command.init))
     }
 }

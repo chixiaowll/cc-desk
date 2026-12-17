@@ -51,6 +51,7 @@ public struct SidebarRow: Identifiable, Equatable, Sendable {
         if showsUnread { return L("status.done") }
         if session.status == .unknown, session.host.isEmbedded, !session.kind.isAgent { return L("status.terminal") }
         if session.showsBackgroundWork { return L("status.workingBackground") }
+        if session.status == .ended, session.asleep { return L("status.asleep") }
         return session.status.label
     }
 
@@ -354,136 +355,89 @@ public enum HistoryGrouping {
     }
 }
 
-/// 侧栏分区（设计 §35）：「进行中」在上，「不活跃」在下（默认收起）。
-/// 目录里任一会话在处理 / 等批准 / 未读 / 是当前选中的，或 24 小时内有过状态变化，整组算进行中；其余算不活跃。
-/// 两区内部都保持固定顺序（`SidebarOrder`）。
-public enum SidebarSections {
-    public static let inactiveAfter: TimeInterval = 24 * 3600
-
-    public static func isActive(_ row: SidebarRow, selectedID: String?, now: Date) -> Bool {
-        if row.id == selectedID { return true }
-        if case .missing = row.session.host { return false }
-        if row.showsUnread || row.session.status.isActive { return true }
-        let changed = row.session.statusChangedAt
-        return changed != .distantPast && now.timeIntervalSince(changed) < inactiveAfter
-    }
-
-    public static func split(_ groups: [SessionGroup], selectedID: String?, now: Date)
-        -> (active: [SessionGroup], inactive: [SessionGroup]) {
-        var active: [SessionGroup] = []
-        var inactive: [SessionGroup] = []
-        for group in groups {
-            if group.rows.contains(where: { isActive($0, selectedID: selectedID, now: now) }) {
-                active.append(group)
-            } else {
-                inactive.append(group)
-            }
-        }
-        return (active, inactive)
-    }
-}
-
-/// 侧栏布局（设计 §35.1 / §37）：上面「全部会话」是所有会话按目录分组的稳定列表（超过 24 小时没动的目录收进
-/// 「不活跃」），会话不会因为变活跃而挪走；底部「最近活跃」快捷栏再列一遍在处理 / 等批准 / 未读，或 `recentWindow`
-/// 内有过状态变化的会话（选中本身不算活跃），⌘1–9 按它编号。顺序可选：按侧栏的固定顺序（不因状态变化跳动），
-/// 或按时间（最近有动静的在前；`sinking` 里的会话——设了「完成时不提醒」的定时会话——排在后面，免得一直顶在第一个）。
-/// 不足 `recentMinimum` 个时，用最近有过动静的其余会话补足，免得只剩一两条。
+/// 侧栏布局：每个会话只出现一次，分两区——上面「休眠」（已休眠 / 已结束 / 目录缺失，可整块收起），下面是醒着的会话
+/// （贴着侧栏底部，离鼠标近）。两区都按目录分组、保持固定顺序（`SidebarOrder`）：醒着的会话不会因为开始干活、
+/// 等批准、干完而挪位置，状态只看行上的颜色和圆点；只有休眠 / 唤醒才换区。
+/// ⌘1–9 按从上到下给醒着的会话编号（不编休眠区，免得按错把它叫醒）。
 public enum SidebarLayout {
-    public static let recentWindow: TimeInterval = 2 * 3600
-    public static let recentMinimum = 5
-
-    /// 最近活跃快捷栏的顺序。
-    public enum RecentOrder: String, Sendable, CaseIterable {
-        /// 最近有动静的在前。
-        case time
-        /// 和上面列表一样的固定顺序（⌘1–9 不跳）。
-        case sidebar
+    public enum Section: String, Equatable, Sendable, CaseIterable {
+        case awake, asleep
     }
 
-    /// 会话在上面列表里的位置：「全部会话」或折叠的「不活跃」。
-    public enum Section: String, Equatable, Sendable {
-        case all, inactive
-    }
-
-    /// 会话在侧栏里的位置：在最近活跃快捷栏里的编号（与 ⌘1–9 一致；不在其中为 nil），以及在上面列表里的位置（1 起）。
+    /// 会话在侧栏里的位置：⌘ 编号（醒着的前 9 个之外、休眠区的为 nil），所在分区，在分区里从上到下的位置（1 起）。
     public struct Placement: Equatable, Sendable {
-        public let recent: Int?
+        public let number: Int?
         public let section: Section
         public let position: Int
 
-        public init(recent: Int?, section: Section, position: Int) {
-            self.recent = recent
+        public init(number: Int?, section: Section, position: Int) {
+            self.number = number
             self.section = section
             self.position = position
         }
     }
 
     public struct Result: Equatable, Sendable {
-        /// 底部快捷栏：最近活跃的会话（也都在 others 里）。
-        public let recent: [SidebarRow]
-        /// 上面「全部会话」：24 小时内有动静的目录（含最近活跃的会话）。
-        public let others: [SessionGroup]
-        /// 收起的「不活跃」目录。
-        public let inactive: [SessionGroup]
+        /// 醒着、最近在用的会话（按目录分组）。
+        public let awake: [SessionGroup]
+        /// 醒着但空闲很久的会话（侧栏 v2 方案 A 的「更早」：一行一条），顺序同侧栏固定顺序。
+        public let cold: [SidebarRow]
+        public let asleep: [SessionGroup]
 
-        /// 快速切换的顺序：最近活跃，然后是列表里其余的会话（不重复）。
-        public var orderedRows: [SidebarRow] {
-            let hot = Set(recent.map(\.id))
-            return recent + (others.flatMap(\.rows) + inactive.flatMap(\.rows)).filter { !hot.contains($0.id) }
+        public init(awake: [SessionGroup], cold: [SidebarRow] = [], asleep: [SessionGroup]) {
+            self.awake = awake
+            self.cold = cold
+            self.asleep = asleep
         }
+
+        /// 醒着的会话，从上到下：最近在用的，然后是「更早」（⌘1–9、⌘[ / ⌘] 按它）。
+        public var awakeRows: [SidebarRow] { awake.flatMap(\.rows) + cold }
+        public var asleepRows: [SidebarRow] { asleep.flatMap(\.rows) }
+        /// 快速切换的顺序：醒着的在前，然后是休眠的。
+        public var orderedRows: [SidebarRow] { awakeRows + asleepRows }
 
         /// 每个会话的位置（行 id → 位置）。
         public var placements: [String: Placement] {
-            let numbers = Dictionary(recent.enumerated().map { ($1.id, $0 + 1) }, uniquingKeysWith: { first, _ in first })
             var out: [String: Placement] = [:]
-            for (section, rows) in [(Section.all, others.flatMap(\.rows)), (.inactive, inactive.flatMap(\.rows))] {
-                for (index, row) in rows.enumerated() {
-                    out[row.id] = Placement(recent: numbers[row.id], section: section, position: index + 1)
-                }
+            for (index, row) in awakeRows.enumerated() {
+                out[row.id] = Placement(number: index < 9 ? index + 1 : nil, section: .awake, position: index + 1)
+            }
+            for (index, row) in asleepRows.enumerated() {
+                out[row.id] = Placement(number: nil, section: .asleep, position: index + 1)
             }
             return out
         }
     }
 
-    public static func isRecent(_ row: SidebarRow, now: Date) -> Bool {
-        if case .missing = row.session.host { return false }
-        if row.showsUnread || row.session.status.isActive { return true }
-        let changed = row.session.statusChangedAt
-        return changed != .distantPast && now.timeIntervalSince(changed) < recentWindow
+    public static func section(of row: SidebarRow) -> Section {
+        if case .missing = row.session.host { return .asleep }
+        return row.session.status == .ended ? .asleep : .awake
     }
 
-    /// minimum：最近活跃不足这么多个时，按状态变化时间从近到远补上其余会话（不补目录缺失 / 已结束 / 没有时间的），
-    /// 合在一起按 order 排。
-    public static func build(_ groups: [SessionGroup], now: Date, minimum: Int = recentMinimum,
-                             order: RecentOrder = .sidebar, sinking: Set<String> = []) -> Result {
-        let rows = groups.flatMap(\.rows)
-        var picked = Set(rows.filter { isRecent($0, now: now) }.map(\.id))
-        if picked.count < minimum {
-            let fillers = rows.enumerated()
-                .filter { _, row in
-                    if picked.contains(row.id) || row.session.status == .ended || row.session.statusChangedAt == .distantPast {
-                        return false
-                    }
-                    if case .missing = row.session.host { return false }
-                    return true
-                }
-                .sorted { a, b in
-                    a.element.session.statusChangedAt != b.element.session.statusChangedAt
-                        ? a.element.session.statusChangedAt > b.element.session.statusChangedAt : a.offset < b.offset
-                }
-                .prefix(minimum - picked.count)
-            picked.formUnion(fillers.map(\.element.id))
+    /// 空闲多久算「更早」。
+    public static let coldAfter: TimeInterval = 3 * 24 * 3600
+
+    /// 醒着但该沉到「更早」的：不在处理、不等批准、没有未读，且状态超过 coldAfter 没变。
+    public static func isCold(_ row: SidebarRow, now: Date, after: TimeInterval = coldAfter) -> Bool {
+        switch row.session.status {
+        case .working, .waiting: return false
+        case .idle, .ended, .unknown: break
         }
-        let split = SidebarSections.split(groups, selectedID: nil, now: now)
-        var recent = rows.filter { picked.contains($0.id) }
-        if order == .time {
-            recent = recent.enumerated().sorted { a, b in
-                let sinkA = sinking.contains(a.element.id), sinkB = sinking.contains(b.element.id)
-                if sinkA != sinkB { return sinkB }
-                let ta = a.element.session.statusChangedAt, tb = b.element.session.statusChangedAt
-                return ta != tb ? ta > tb : a.offset < b.offset
-            }.map(\.element)
+        if row.showsUnread { return false }
+        return now.timeIntervalSince(row.session.statusChangedAt) > after
+    }
+
+    /// now 为 nil 时不分「更早」（醒着的都在分组里）。
+    public static func build(_ groups: [SessionGroup], now: Date? = nil, coldAfter: TimeInterval = coldAfter) -> Result {
+        func grouped(_ section: Section, _ keep: (SidebarRow) -> Bool = { _ in true }) -> [SessionGroup] {
+            groups.compactMap { group in
+                let kept = group.rows.filter { self.section(of: $0) == section && keep($0) }
+                return kept.isEmpty ? nil : SessionGroup(id: group.id, title: group.title, rows: kept, branch: group.branch)
+            }
         }
-        return Result(recent: recent, others: split.active, inactive: split.inactive)
+        guard let now else { return Result(awake: grouped(.awake), asleep: grouped(.asleep)) }
+        let cold = groups.flatMap(\.rows).filter { section(of: $0) == .awake && isCold($0, now: now, after: coldAfter) }
+        let coldIDs = Set(cold.map(\.id))
+        return Result(awake: grouped(.awake) { !coldIDs.contains($0.id) }, cold: cold, asleep: grouped(.asleep))
     }
 }

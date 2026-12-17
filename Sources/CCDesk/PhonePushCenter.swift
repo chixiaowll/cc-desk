@@ -21,6 +21,8 @@ final class PhonePushCenter {
     private var limiter = PushRateLimiter()
     /// 内存里的密钥；nil = 还没从 Keychain 读过。只在主线程读写。
     private var cachedSecrets: PushSecrets?
+    /// 密钥改了（设置页保存后）：回传订阅要跟着换地址。
+    var onSecretsChange: (() -> Void)?
 
     init(secrets: SecretStore = KeychainSecretStore.push) {
         self.store = secrets
@@ -56,7 +58,10 @@ final class PhonePushCenter {
             (.webhookURL, new.webhookURL, old.webhookURL),
         ]
         var saved = old
-        defer { cachedSecrets = saved }
+        defer {
+            cachedSecrets = saved
+            if saved != old { onSecretsChange?() }
+        }
         for (key, value, previous) in pairs where value != previous {
             try store.write(value, account: key.rawValue)
             let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -106,6 +111,13 @@ final class PhonePushCenter {
         send(message, settings: settings) { _ in }
     }
 
+    /// 现在来一条要你出手的提醒会不会推到手机（已选服务、满足推送时机；不看限流）。
+    func wouldNotify() -> Bool {
+        let settings = PushSettings.load()
+        return settings.provider != .none
+            && PushPolicy.shouldPush(.needsInput, settings: settings, presence: PresenceProbe.current())
+    }
+
     /// 设置里的「发送测试推送」：不看推送时机与限流，结果在主线程回调。
     func sendTest(completion: @escaping (Outcome) -> Void) {
         send(.test(), settings: PushSettings.load(), completion: completion)
@@ -121,27 +133,46 @@ final class PhonePushCenter {
                 AssistantDiag.log("push provider=\(provider) status=\(status) \(detail)")
                 DispatchQueue.main.async { completion(outcome) }
             }
-            let built = PushRequestBuilder.request(message, settings: settings, secrets: secrets)
-            let request: PushRequest
-            switch built {
-            case .success(let value): request = value
-            case .failure(let error): return finish(.failed(error.message), "not sent: \(error)")
-            }
-            var urlRequest = URLRequest(url: request.url)
-            urlRequest.httpMethod = request.method
-            urlRequest.httpBody = request.body
-            for (name, value) in request.headers { urlRequest.setValue(value, forHTTPHeaderField: name) }
-            session.dataTask(with: urlRequest) { _, response, error in
-                if let error {
-                    // 日志只记错误域和错误码（userInfo 里带完整 URL，可能含 Webhook 地址）。
-                    let ns = error as NSError
-                    return finish(.failed(L("push.result.network", ns.localizedDescription)),
-                                  "failed: \(ns.domain) \(ns.code)")
+            let built = PushRequestBuilder.requests(message, settings: settings, secrets: secrets)
+            var requests: [PushRequest] = []
+            for one in built {
+                switch one {
+                case .success(let value): requests.append(value)
+                case .failure(let error): return finish(.failed(error.message), "not sent: \(error)")
                 }
-                let http = (response as? HTTPURLResponse)?.statusCode ?? 0
-                let ok = (200..<300).contains(http)
-                finish(ok ? .sent(http) : .failed(L("push.result.http", http)), ok ? "sent http=\(http)" : "failed http=\(http)")
-            }.resume()
+            }
+            // 同时发到几个服务时：都成功才算成功，报第一个失败的。
+            let group = DispatchGroup()
+            let lock = NSLock()
+            var outcomes: [(Outcome, String)] = []
+            for request in requests {
+                var urlRequest = URLRequest(url: request.url)
+                urlRequest.httpMethod = request.method
+                urlRequest.httpBody = request.body
+                for (name, value) in request.headers { urlRequest.setValue(value, forHTTPHeaderField: name) }
+                group.enter()
+                session.dataTask(with: urlRequest) { _, response, error in
+                    let outcome: (Outcome, String)
+                    if let error {
+                        // 日志只记错误域和错误码（userInfo 里带完整 URL，可能含 Webhook 地址）。
+                        let ns = error as NSError
+                        outcome = (.failed(L("push.result.network", ns.localizedDescription)), "failed: \(ns.domain) \(ns.code)")
+                    } else {
+                        let http = (response as? HTTPURLResponse)?.statusCode ?? 0
+                        let ok = (200..<300).contains(http)
+                        outcome = (ok ? .sent(http) : .failed(L("push.result.http", http)),
+                                   ok ? "sent http=\(http)" : "failed http=\(http)")
+                    }
+                    lock.lock()
+                    outcomes.append(outcome)
+                    lock.unlock()
+                    group.leave()
+                }.resume()
+            }
+            group.wait()
+            let failed = outcomes.first { if case .failed = $0.0 { return true } else { return false } }
+            let result = failed ?? outcomes.first ?? (.failed(L("push.result.http", 0)), "not sent")
+            finish(result.0, outcomes.map(\.1).joined(separator: "; "))
         }
     }
 }

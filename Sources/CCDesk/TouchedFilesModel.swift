@@ -108,6 +108,11 @@ final class TouchedFilesModel: ObservableObject {
     private var toolSnapshot: [TouchedFile] = []
     private var mentionSnapshot: [TouchedFile] = []
     var generatedSnapshot: [TouchedFile] = []
+    /// 后台合并（`recomputeFiles`）：正在算 / 算的时候又有新请求；两次刷新面板至少隔这么久。
+    private var merging = false
+    private var mergePending = false
+    private let mergeQueue = DispatchQueue(label: "cc-desk.touched-files-merge", qos: .userInitiated)
+    static let mergeInterval: TimeInterval = 1.0
     /// 当前的项目监视（一次只有一个）与各会话停下时的记录 / 回放位置，见 `TouchedFilesModel+Watch`。
     var watcher: ProjectWatcher?
     var watchMemory: [String: WatchMemory] = [:]
@@ -226,12 +231,46 @@ final class TouchedFilesModel: ObservableObject {
     }
 
     /// 合并三个来源；有变化才发布（每次赋值都会让面板重绘）。
+    /// 合并（几百个文件的去重、排序、比较）放到后台算，主线程只接结果，项目目录里文件频繁变化时界面不卡；
+    /// 正在算时又来的请求只记一笔，算完隔 `mergeInterval` 再算一次最新的，最多这么频繁地刷新面板。
     func recomputeFiles() {
-        let merged = TouchedFilesMerge.merge(tool: toolSnapshot, generated: generatedSnapshot, mentioned: mentionSnapshot)
-        guard merged.tool != files || merged.extra != extraFiles else { return }
+        mergePending = true
+        guard !merging else { return }
+        startMerge()
+    }
+
+    private func startMerge() {
+        mergePending = false
+        merging = true
+        let tool = toolSnapshot, generated = generatedSnapshot, mentioned = mentionSnapshot
+        let current = (files, extraFiles)
+        let generation = self.generation
+        mergeQueue.async { [weak self] in
+            let merged = TouchedFilesMerge.merge(tool: tool, generated: generated, mentioned: mentioned)
+            let unchanged = merged.tool == current.0 && merged.extra == current.1
+            let changed = unchanged ? [] : (merged.tool + merged.extra).filter { $0.exists && $0.origin != .mentioned }.map(\.path)
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                if self.generation == generation, !unchanged {
+                    self.applyMerged(merged, changed: changed)
+                }
+                guard self.mergePending else {
+                    self.merging = false
+                    return
+                }
+                // 切了会话就马上算新会话的；同一会话里连续变化才隔一会儿。
+                let delay = self.generation == generation ? Self.mergeInterval : 0
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                    self?.startMerge()
+                }
+            }
+        }
+    }
+
+    private func applyMerged(_ merged: (tool: [TouchedFile], extra: [TouchedFile]), changed: [String]) {
         files = merged.tool
         extraFiles = merged.extra
-        project.setChangedFiles(allFiles.filter { $0.exists && $0.origin != .mentioned }.map(\.path))
+        project.setChangedFiles(changed)
         if let selection, !allFiles.contains(where: { $0.path == selection }) { self.selection = nil }
         updateUnseen()
         syncPreview()

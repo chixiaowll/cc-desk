@@ -214,17 +214,19 @@ public enum ScheduledTasks {
     // MARK: 启动命令
 
     /// 在会话里执行的命令：`PATH` 里加上 `ccdesk` 所在目录、`CC_DESK_TASK` 设成任务名（写收件箱时作来源）、设好其余
-    /// 环境变量，再启动 agent（带第一句话；Claude 另用 `--settings` 带上免确认的工具，放在提示词后面）。
+    /// 环境变量，再启动 agent（带第一句话；Claude 另用 `--settings` 带上免确认的工具和全屏显示，放在提示词后面）。
     /// 环境变量名不合法的跳过。
     public static func command(for task: ScheduledTask, prompt: String, binDirectory: String = "$HOME/.cc-desk/bin") -> String? {
-        guard let launcher = AgentAdapters.adapter(for: task.agent) else { return nil }
+        // Claude 的全屏显示合进下面这一个 `--settings`（同一个参数写两次只认一个，权限会丢）。
+        guard let launcher = task.agent == .claude ? ClaudeAdapter(fullscreen: false) : AgentAdapters.adapter(for: task.agent)
+        else { return nil }
         var parts = ["PATH=\"\(binDirectory):$PATH\"", "CC_DESK_TASK=\(ShellQuote.quote(task.name))"]
         for (key, value) in task.environment.sorted(by: { $0.key < $1.key }) where isEnvironmentName(key) && key != "CC_DESK_TASK" {
             parts.append("\(key)=\(ShellQuote.quote(value))")
         }
         var command = launcher.launchCommand(prompt: prompt)
         if task.agent == .claude, let model = modelName(task) { command += " --model " + ShellQuote.quote(model) }
-        if task.agent == .claude, let settings = permissionSettings(task.allowedTools) {
+        if task.agent == .claude, let settings = permissionSettings(task.allowedTools, fullscreen: true) {
             command += " --settings " + ShellQuote.quote(settings)
         }
         return (parts + [command]).joined(separator: " ")
@@ -237,16 +239,20 @@ public enum ScheduledTasks {
 
     /// 免确认的工具写成 Claude 的设置 JSON（`permissions.allow`）。不用 `--allowedTools`：它按空格拆分，
     /// `Bash(git log:*)` 这种带空格的规则会被拆坏。`Write(…)` 规则 Claude 不认（文件规则只看 Edit），换成 `Edit(…)`。
-    static func permissionSettings(_ tools: [String]) -> String? {
+    /// fullscreen：一起写上 `tui: fullscreen`（交互式会话用，见 ClaudeAdapter）。
+    static func permissionSettings(_ tools: [String], fullscreen: Bool = false) -> String? {
         var allow: [String] = []
         for tool in tools {
             var rule = tool.trimmingCharacters(in: .whitespaces)
             if rule.hasPrefix("Write(") { rule = "Edit(" + rule.dropFirst("Write(".count) }
             if !rule.isEmpty, !allow.contains(rule) { allow.append(rule) }
         }
-        guard !allow.isEmpty,
-              let data = try? JSONSerialization.data(withJSONObject: ["permissions": ["allow": allow]],
-                                                      options: [.sortedKeys, .withoutEscapingSlashes]) else { return nil }
+        var object: [String: Any] = [:]
+        if !allow.isEmpty { object["permissions"] = ["allow": allow] }
+        if fullscreen { object["tui"] = "fullscreen" }
+        guard !object.isEmpty,
+              let data = try? JSONSerialization.data(withJSONObject: object, options: [.sortedKeys, .withoutEscapingSlashes])
+        else { return nil }
         return String(decoding: data, as: UTF8.self)
     }
 

@@ -274,3 +274,54 @@ final class PhonePushTests: ZhHansTestCase {
         XCTAssertTrue(limiter.admit(key: wait2, now: t0.addingTimeInterval(6), interval: PushPolicy.interval(for: .needsInput)))
     }
 }
+
+final class PushReplyTests: XCTestCase {
+    private let secrets = PushSecrets(barkDeviceKey: "KEY", ntfyTopic: "desk-xyz", ntfyToken: "tk_1")
+
+    func testNtfyPushesCarryButtonsThatPostBackToTheReplyTopic() throws {
+        let command = PushReply.Command(auto: true, itemID: "slack:C1:170.5")
+        let message = PushMessage.notice(title: "Slack · A", body: "hi", source: "Slack",
+                                         actions: [PushAction(label: "AI 自动回复", command: command.text)])
+        let settings = PushSettings(provider: .ntfy, ntfyServer: "https://ntfy.example.com/")
+        let request = try PushRequestBuilder.request(message, settings: settings, secrets: secrets).get()
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: request.body) as? [String: Any])
+        let button = try XCTUnwrap((json["actions"] as? [[String: Any]])?.first)
+        XCTAssertEqual(button["action"] as? String, "http")
+        XCTAssertEqual(button["url"] as? String, "https://ntfy.example.com/desk-xyz-reply")
+        XCTAssertEqual(button["body"] as? String, "auto slack:C1:170.5")
+        XCTAssertEqual((button["headers"] as? [String: String])?["Authorization"], "Bearer tk_1")
+        // 没有按钮的推送不带 actions；Bark 不支持按钮。
+        let plain = PushMessage.notice(title: "t", body: "b", source: "s")
+        let plainJSON = try JSONSerialization.jsonObject(
+            with: PushRequestBuilder.request(plain, settings: settings, secrets: secrets).get().body) as? [String: Any]
+        XCTAssertNil(plainJSON?["actions"])
+    }
+
+    func testReplyStreamLinesBecomeCommands() {
+        XCTAssertEqual(PushReply.parse(line: #"{"id":"a1","event":"message","message":"draft slack:C1:170.5"}"#),
+                       PushReply.Event(id: "a1", command: PushReply.Command(auto: false, itemID: "slack:C1:170.5")))
+        XCTAssertEqual(PushReply.parse(line: #"{"id":"a2","event":"message","message":"rm -rf"}"#),
+                       PushReply.Event(id: "a2", command: nil))
+        XCTAssertNil(PushReply.parse(line: #"{"id":"a3","event":"keepalive"}"#))
+        XCTAssertNil(PushReply.parse(line: "not json"))
+    }
+
+    func testOnlyNtfyListensForReplies() throws {
+        let endpoint = try XCTUnwrap(PushReply.endpoint(settings: PushSettings(provider: .ntfy), secrets: secrets))
+        XCTAssertEqual(endpoint.url(since: nil).absoluteString, "https://ntfy.sh/desk-xyz-reply/json")
+        XCTAssertEqual(endpoint.url(since: "170").absoluteString, "https://ntfy.sh/desk-xyz-reply/json?since=170")
+        XCTAssertEqual(endpoint.headers["Authorization"], "Bearer tk_1")
+        XCTAssertNil(PushReply.endpoint(settings: PushSettings(provider: .bark), secrets: secrets))
+        XCTAssertNil(PushReply.endpoint(settings: PushSettings(provider: .ntfy), secrets: PushSecrets()))
+    }
+
+    func testAlsoBarkSendsToBothWhileSwitching() {
+        let both = PushSettings(provider: .ntfy, alsoBark: true)
+        XCTAssertEqual(both.providers(secrets), [.ntfy, .bark])
+        XCTAssertEqual(PushRequestBuilder.requests(.test(), settings: both, secrets: secrets).count, 2)
+        XCTAssertEqual(both.providers(PushSecrets(ntfyTopic: "t")), [.ntfy])
+        XCTAssertEqual(PushSettings(provider: .ntfy).providers(secrets), [.ntfy])
+        XCTAssertEqual(PushSettings(provider: .bark, alsoBark: true).providers(secrets), [.bark])
+        XCTAssertEqual(PushSettings(provider: .none, alsoBark: true).providers(secrets), [])
+    }
+}

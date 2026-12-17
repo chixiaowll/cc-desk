@@ -18,7 +18,7 @@ extension AppModel: AssistantHost {
                                      dir: group.title, agent: row.session.kind, status: row.session.status,
                                      isSelected: row.id == selectedID, isEmbedded: row.session.host.isEmbedded,
                                      delegatedTask: work.delegatedTask(rowID: row.id), model: row.model,
-                                     position: placement?.recent ?? 0, list: placement?.section,
+                                     position: placement?.number ?? 0, list: placement?.section,
                                      listPosition: placement?.position ?? 0)
             }
         }

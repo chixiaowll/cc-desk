@@ -18,6 +18,21 @@
 
 ---
 
+## 调整：负责人制（2026-11-05，执行前定下，以这里为准）
+
+设计改成「每个群一位负责人从头做到尾，其他专家当顾问（回答问题）和反问者（关键节点挑问题）」。对下面各任务的改动：
+
+- **Task 3**：`TeamGroup` 加 `owner: String`（负责人的 agent 名，默认 `TeamRoster.leadName`）；`groups` 表加 `owner` 列（建表时就有）。
+- **Task 5**：`leadAgent` 改写成通用负责人（自己干活、维护 README、按需 @ 顾问提问、关键节点 @ 反问者、少数独立的活才分出去）；新增 `reviewerAgent`（`team-reviewer`，标题「评审员」：只看产出提问题，不干活）；`ensureLeadAgent` 换成 `ensureBuiltInAgents(in:)`，两个都写（已有不覆盖）；三个模板的说明按负责人制改写。
+- **Task 6**：`wakes(for:members:owner:)`（你没 @ 任何人时交给负责人）。
+- **Task 7**：`createGroup(…, owner: TeamExpert = TeamService.defaultOwner, …)`：拉负责人和你进群，第一条是「@负责人 需求」。`invite` 用于请顾问、反问者或分活。
+- **Task 8**：提示词里写明这个群的负责人是谁（被叫醒的是负责人还是顾问 / 反问者）。
+- **Task 9**：`create` 加 `--owner <专家>`；`invite`、`done` 允许负责人或你。
+- **Task 11**：按 `group.owner` 路由；启动时 `ensureBuiltInAgents()`。
+- **Task 12**：新建群时选负责人（名册，默认组长）。
+
+---
+
 ## 文件结构
 
 | 文件 | 职责 |

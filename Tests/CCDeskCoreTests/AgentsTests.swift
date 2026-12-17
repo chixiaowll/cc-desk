@@ -8,7 +8,7 @@ final class AgentsTests: ZhHansTestCase {
     }
 
     func testClaudeCommands() {
-        let a = ClaudeAdapter()
+        let a = ClaudeAdapter(fullscreen: false)
         XCTAssertEqual(a.kind, .claude)
         XCTAssertEqual(a.launchCommand(), "claude")
         XCTAssertEqual(a.resumeCommand(sessionID: "69e1-a8bc"), "claude --resume '69e1-a8bc'")
@@ -32,8 +32,11 @@ final class AgentsTests: ZhHansTestCase {
         XCTAssertTrue(env.contains("CC_DESK=1"))
         XCTAssertTrue(env.contains("CC_DESK_TERMINAL_ID=\(id.uuidString)"))
         XCTAssertTrue(env.contains("TERM_PROGRAM=CCDesk"))
-        XCTAssertFalse(env.contains { $0.hasPrefix("CLAUDECODE=") || $0.hasPrefix("CLAUDE_CODE_") })
+        XCTAssertFalse(env.contains { $0.hasPrefix("CLAUDECODE=") || $0.hasPrefix("CLAUDE_CODE_ENTRYPOINT=") })
         XCTAssertFalse(env.contains("TERM=dumb"))
+        // 终端里手敲的 claude 也用全屏显示（改宽度后往上翻不重复）。
+        XCTAssertTrue(env.contains("CLAUDE_CODE_NO_FLICKER=1"))
+        XCTAssertTrue(env.contains("DISABLE_AUTO_UPDATE=true"), "CC Desk 开的会话不能卡在 oh-my-zsh 的更新提示上")
     }
 
     func testEnvironmentWritesColorFGBGForTheSchemeAndDropsTheHostValue() {
@@ -188,10 +191,10 @@ final class AgentsTests: ZhHansTestCase {
     }
 
     func testLaunchCommandWithFirstPrompt() {
-        XCTAssertEqual(ClaudeAdapter().launchCommand(prompt: nil), "claude")
-        XCTAssertEqual(ClaudeAdapter().launchCommand(prompt: "  "), "claude")
+        XCTAssertEqual(ClaudeAdapter(fullscreen: false).launchCommand(prompt: nil), "claude")
+        XCTAssertEqual(ClaudeAdapter(fullscreen: false).launchCommand(prompt: "  "), "claude")
         XCTAssertEqual(CodexAdapter().launchCommand(prompt: "看下 README"), "codex '看下 README'")
         XCTAssertEqual(PiAdapter().launchCommand(prompt: "it's\nfine"), "pi 'it'\\''s fine'")
-        XCTAssertEqual(ClaudeAdapter().launchCommand(prompt: "-v please"), "claude ' -v please'")
+        XCTAssertEqual(ClaudeAdapter(fullscreen: false).launchCommand(prompt: "-v please"), "claude ' -v please'")
     }
 }

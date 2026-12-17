@@ -30,6 +30,8 @@ struct SessionRowView: View {
     var projectName: String? = nil
     /// 行所在区域的底色（图标角标外圈在没有行背景时用它）；nil = 侧栏底色。
     var surface: Color? = nil
+    /// 侧栏 v2 的紧凑样式：前面一个小状态点代替 26pt 图标块（宿主 App 见悬停提示）。
+    var compact: Bool = false
     @State private var hovering = false
     @Environment(\.uiScale) private var uiScale
 
@@ -57,9 +59,15 @@ struct SessionRowView: View {
 
     var body: some View {
         HStack(spacing: 9) {
-            SessionTile(host: row.session.host, status: row.session.status, unread: row.showsUnread, appIcon: appIcon,
-                        ring: ringColor, extRing: selected || isWaiting || theme.isDark ? ringColor : theme.extRing,
-                        theme: theme)
+            if compact {
+                Circle().fill(compactDot)
+                    .frame(width: 7, height: 7)
+                    .frame(width: 12)
+            } else {
+                SessionTile(host: row.session.host, status: row.session.status, unread: row.showsUnread, appIcon: appIcon,
+                            ring: ringColor, extRing: selected || isWaiting || theme.isDark ? ringColor : theme.extRing,
+                            theme: theme)
+            }
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: 9) {
                     Text(row.displayName)
@@ -121,7 +129,7 @@ struct SessionRowView: View {
             }
         }
         .shadow(color: selected ? theme.selShadow : .clear, radius: 1, y: 1)
-        .opacity(RelativeTime.isStale(row.session.statusChangedAt, now: now) ? 0.55 : 1)
+        .opacity(row.session.status == .ended || RelativeTime.isStale(row.session.statusChangedAt, now: now) ? 0.55 : 1)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .help(tokens.map { row.tooltip.isEmpty ? $0 : row.tooltip + "\n" + $0 } ?? row.tooltip)
@@ -137,8 +145,20 @@ struct SessionRowView: View {
         return projectPrefix + statusText + agentSuffix + modelSuffix
     }
 
+    /// 紧凑样式的状态点：等批准橙、处理中绿、完成未读用未读色、其余灰。
+    private var compactDot: Color {
+        if isMissing { return theme.pillMissFg }
+        if row.showsUnread && !isWaiting { return theme.unread }
+        switch row.session.status {
+        case .waiting: return theme.pillWaitBg
+        case .working: return theme.dot
+        case .idle, .ended, .unknown: return theme.fg3.opacity(0.6)
+        }
+    }
+
     private var projectPrefix: Text {
-        guard let projectName else { return Text("") }
+        // 项目名和标题一样（「项目A / 项目A · 休眠」）就不重复写。
+        guard let projectName, projectName != row.displayName else { return Text("") }
         return Text("\(projectName) · ").fontWeight(.medium).foregroundColor(theme.fg2)
     }
 
@@ -224,7 +244,8 @@ struct SessionTile: View {
         case .missing:
             symbolTile("questionmark.folder", bg: theme.tileMissBg, fg: theme.tileMissFg)
         case .embedded:
-            symbolTile("apple.terminal", bg: theme.tileEmbBg, fg: theme.tileEmbFg)
+            // 休眠 / 已结束的会话用月亮，一眼和醒着的分开。
+            symbolTile(status == .ended ? "moon.fill" : "apple.terminal", bg: theme.tileEmbBg, fg: theme.tileEmbFg)
         case .background:
             // 后台任务：叠放的方块，表示「在后台跑、没接到终端里」。
             symbolTile("square.stack", bg: theme.tileEmbBg, fg: theme.tileEmbFg)
@@ -307,6 +328,13 @@ struct RowMenu: View {
                     .disabled(!model.canOpenInSplit(tid, edge: .bottom))
                 Button(model.isDetached(tid) ? L("row.menu.showWindow") : L("row.menu.openInWindow")) { model.detach(tid) }
                 Toggle(L("row.menu.quiet"), isOn: Binding(get: { model.isQuiet(tid) }, set: { model.setQuiet(tid, $0) }))
+                if row.session.kind == .claude, row.session.status != .ended {
+                    Button(L("row.menu.sleepNow")) { model.sleepNow(row) }
+                        .disabled(!model.canSleepNow(row))
+                }
+                if row.session.kind == .claude {
+                    Toggle(L("row.menu.keepAwake"), isOn: Binding(get: { model.isKeepAwake(tid) }, set: { model.setKeepAwake(tid, $0) }))
+                }
                 Divider()
             }
             Button(L("row.menu.revealInFinder")) { model.revealInFinder(row) }

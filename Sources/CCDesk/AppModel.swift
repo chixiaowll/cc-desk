@@ -32,6 +32,8 @@ final class AppModel: ObservableObject {
             // 对话模式只作用于选中的内嵌 session；没有选中内嵌 session 时自动关闭。
             if selectedTerminalID == nil { conversation.turnOff() }
             layoutFollowSelection()
+            // 点开休眠的会话：在原终端里接上。
+            if let terminalID = selectedTerminalID, selectedID != oldValue { wakeIfAsleep(terminalID) }
         }
     }
     @Published var showNewSession = false
@@ -45,11 +47,15 @@ final class AppModel: ObservableObject {
     /// 每次修饰键 / 按键变化加一，用来取消还没到时间的「显示编号」。
     var commandHintToken = 0
     /// 「不活跃」分区是否展开（默认收起，记在 UserDefaults）。
-    @Published var inactiveExpanded: Bool = UserDefaults.standard.bool(forKey: "sidebarInactiveExpanded") {
-        didSet { UserDefaults.standard.set(inactiveExpanded, forKey: "sidebarInactiveExpanded") }
+    /// 侧栏 v2 起休眠默认收起（换了存储键，v1 留下的「展开」不再沿用）。
+    @Published var asleepExpanded: Bool = UserDefaults.standard.object(forKey: "sidebarAsleepExpandedV2") as? Bool ?? false {
+        didSet { UserDefaults.standard.set(asleepExpanded, forKey: "sidebarAsleepExpandedV2") }
     }
-    @Published var collapsed: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "collapsedGroups") ?? []) {
-        didSet { UserDefaults.standard.set(Array(collapsed), forKey: "collapsedGroups") }
+    /// 侧栏 v2 起每个项目都有标题行，换了存储键：v1 的折叠记录（单会话目录看不出折叠）不再沿用。
+    /// 没存过时「终端」组默认收起（普通终端多，展开会占半屏）。
+    @Published var collapsed: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "collapsedGroupsV2")
+                                                ?? [SidebarBuilder.terminalsGroupID]) {
+        didSet { UserDefaults.standard.set(Array(collapsed), forKey: "collapsedGroupsV2") }
     }
     /// 新建会话默认使用的 agent（上次使用的）；只会记住可启动的种类。
     @Published var lastAgent: AgentKind = {
@@ -91,6 +97,13 @@ final class AppModel: ObservableObject {
     let notifier = Notifier()
     /// 推送到手机（设置 › 通知），与系统通知在同一处触发。
     let push = PhonePushCenter()
+    let pushReplies = PushReplyListener()
+
+    /// 选了 ntfy 才订阅回传；没选时不读钥匙串。
+    func refreshPushReplies() {
+        let settings = PushSettings.load()
+        pushReplies.update(settings.provider == .ntfy ? PushReply.endpoint(settings: settings, secrets: push.secrets) : nil)
+    }
     /// 对话模式（免按键：唤醒词 + 持续监听，语音指令发送 / 清空 / 批准）。开启时忽略按住说话。
     private(set) lazy var conversation = ConversationMode(
         pool: pool, voice: voice, inputs: inputs,
@@ -123,6 +136,10 @@ final class AppModel: ObservableObject {
     let scheduler = TaskScheduler()
     /// 收件箱（设计 §39）。
     let inbox = InboxModel()
+    let team = TeamModel()
+    /// 机器人（设计 docs/specs/2026-12-17-bots-design.md）。
+    let bots = BotsModel()
+    let slack = SlackListener()
     let archivedTranscripts = TranscriptIndex(root: TranscriptArchive.defaultRoot.appendingPathComponent("claude", isDirectory: true))
     /// Codex / pi 会话文件索引；只在 `queue` 上使用。
     let agentIndex = AgentSessionIndex()
@@ -158,6 +175,14 @@ final class AppModel: ObservableObject {
     /// 按真实时间的低频任务（轮询变慢后仍按秒计）：每 30 秒存 workspace / 刷新历史与用量，每 10 分钟清理旧 hook 状态。
     var periodicRefresh = PeriodicGate(period: 30)
     var periodicPrune = PeriodicGate(period: 600)
+    /// 空闲休眠（AppModel+IdleSleep）每分钟检查一次。
+    var periodicSleep = PeriodicGate(period: 60)
+    /// 休眠中的终端（重启后仍显示「休眠」）与标了「保持常驻」的终端。
+    var asleepTerminals: [UUID: AsleepSession] = AsleepStore.load()
+    /// 每个终端最后一次显示在眼前的时间（空闲休眠从它和最后一条消息里较晚的算起）。
+    var lastSeenTerminals: [UUID: Date] = [:]
+    @Published var keepAwakeTerminals: Set<UUID> = Set((UserDefaults.standard.stringArray(forKey: "keepAwakeTerminals") ?? [])
+        .compactMap(UUID.init(uuidString:)))
     /// 正在为重启交接（不再写 workspace、不再启动控制接口）。
     var relaunchSuspended = false
     var polling = false
@@ -231,6 +256,12 @@ final class AppModel: ObservableObject {
         scheduler.start()
         inbox.model = self
         inbox.start()
+        team.model = self
+        team.start()
+        bots.model = self
+        bots.start()
+        slack.model = self
+        slack.start()
         work.start()
         companion.start()
         startControlServer()
@@ -243,6 +274,17 @@ final class AppModel: ObservableObject {
         installTerminalPathClicks()
         notifier.onOpen = { [weak self] key in self?.openFromNotification(key) }
         notifier.onOpenInbox = { [weak self] id in self?.inbox.showWindow(select: id) }
+        notifier.onInboxAI = { [weak self] id, auto in self?.inbox.askAI(id: id, auto ? .autoReply : .draft) }
+        // 手机上点了推送里的按钮（ntfy 回传）。
+        pushReplies.onCommand = { [weak self] command in
+            self?.inbox.askAI(id: command.itemID, command.auto ? .autoReply : .draft)
+        }
+        push.onSecretsChange = { [weak self] in self?.refreshPushReplies() }
+        NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) {
+            [weak self] _ in self?.refreshPushReplies()
+        }
+        refreshPushReplies()
+        notifier.onOpenTeam = { [weak self] id in self?.team.showWindow(select: id) }
         notifier.onApproval = { [weak self] key, reason, episode, approve in
             self?.respondFromNotification(key, expectedReason: reason, expectedEpisode: episode, approve: approve)
         }
@@ -300,18 +342,12 @@ final class AppModel: ObservableObject {
     /// ⌘1–9 对应的会话：侧栏里从上到下的所有行（收起的组也算，跳过去时自动展开），最多 9 个。
     /// ⌘1–9 / 语音「第 N 个」：只编「最近活跃」栏里的会话，从上到下（设计 §35.1）。
     var numberedRows: [SidebarRow] {
-        Array(sidebarLayout.recent.prefix(9))
+        Array(sidebarLayout.awakeRows.prefix(9))
     }
 
     /// 侧栏上下两栏（设计 §35.1）：最近活跃 / 其余（含收起的不活跃）。
     var sidebarLayout: SidebarLayout.Result {
-        SidebarLayout.build(groups, now: clock.now, order: recentOrder, sinking: quietRowIDs)
-    }
-
-    /// 最近活跃的排序（存在 UserDefaults；默认按时间）。
-    @Published var recentOrder: SidebarLayout.RecentOrder =
-        SidebarLayout.RecentOrder(rawValue: UserDefaults.standard.string(forKey: "recentOrder") ?? "") ?? .time {
-        didSet { UserDefaults.standard.set(recentOrder.rawValue, forKey: "recentOrder") }
+        SidebarLayout.build(groups, now: Date())
     }
 
     /// 设了「完成时不提醒」的会话的行 id。

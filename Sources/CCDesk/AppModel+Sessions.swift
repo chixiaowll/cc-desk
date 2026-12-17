@@ -6,8 +6,10 @@ extension AppModel {
     func activate(_ row: SidebarRow) {
         clearUnread(row.id)
         switch row.session.host {
-        case .embedded:
+        case .embedded(let tid):
             selectedID = row.id
+            // 已经选中的休眠会话再点一下也要接上（选中没变时 selectedID 的 didSet 不会去叫醒）。
+            wakeIfAsleep(tid)
         case .terminalApp(let tty):
             if !Jumper.jumpToTerminalApp(tty: tty) {
                 alertAutomationDenied()
@@ -80,7 +82,7 @@ extension AppModel {
         focusSelectedTerminal()
     }
 
-    /// ⌘1–9：「最近活跃」栏里从上到下的会话（与按住 ⌘ 时侧栏上显示的编号一致）。
+    /// ⌘1–9：侧栏里从上到下醒着的会话（与按住 ⌘ 时侧栏上显示的编号一致）。
     func selectNumbered(index: Int) {
         let rows = numberedRows
         guard rows.indices.contains(index) else { return NSSound.beep() }
@@ -147,13 +149,12 @@ extension AppModel {
         if let group = groups.first(where: { $0.rows.contains { $0.id == row.id } }), collapsed.contains(group.id) {
             collapsed.remove(group.id)
         }
-        // 不活跃分区里的会话不用展开分区：选中的会话总算「进行中」，会出现在上面。
         activate(row)
     }
 
-    /// ⌘] / ⌘[：在「最近活跃」栏里切到下一个 / 上一个会话（首尾相接）；当前会话不在栏里时从第一个 / 最后一个开始。
+    /// ⌘] / ⌘[：在醒着的会话里切到下一个 / 上一个（首尾相接）；当前会话是休眠的时从第一个 / 最后一个开始。
     func selectAdjacent(step: Int) {
-        let rows = sidebarLayout.recent
+        let rows = sidebarLayout.awakeRows
         guard let id = SessionSwitcher.adjacent(rows.map(\.id), current: selectedID, step: step),
               let row = rows.first(where: { $0.id == id }) else { return NSSound.beep() }
         activateRevealing(row)
@@ -431,6 +432,21 @@ extension AppModel {
         liveSessionIDs.insert(resume.sessionID)
         selectedID = "term:\(terminal.id.uuidString)"
         rememberRecent(cwd)
+        saveWorkspace()
+        poll()
+    }
+
+    /// 专家团队的单聊（TeamModel.openChat）：在内嵌终端里接着那位成员的会话；已经开着就切过去。
+    func openTeamChat(cwd: String, command: String, sessionID: String) {
+        revealMainWindow?()
+        if let row = groups.lazy.flatMap(\.rows).first(where: { $0.session.sessionID == sessionID }), row.session.status != .ended {
+            activate(row)
+            return
+        }
+        let terminal = makeTerminal(id: UUID(), cwd: cwd, command: command)
+        remember(terminal.id, sessionID: sessionID, kind: .claude)
+        liveSessionIDs.insert(sessionID)
+        selectedID = "term:\(terminal.id.uuidString)"
         saveWorkspace()
         poll()
     }

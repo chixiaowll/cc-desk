@@ -58,6 +58,7 @@ extension AppModel {
                 missing.append(entry)
             }
         }
+        restoreAsleep()
         // 收养了没有记录的会话：立即写进 workspace。
         if !restore.plan.adopted.isEmpty { saveWorkspace() }
         restoreLayout(restore.layout)
@@ -91,6 +92,7 @@ extension AppModel {
         terminal.onTerminated = { [weak self] tid in self?.removeTerminal(tid) }
         terminal.onServerLost = { [weak self] tid in self?.tmuxServerLost(tid) }
         terminal.view.onMouseDown = { [weak self] in self?.focusPane(id) }
+        terminal.view.contextMenu = { [weak self] in self?.terminalContextMenu(id) }
         return terminal
     }
 
@@ -119,6 +121,8 @@ extension AppModel {
         observedAgent.remove(tid)
         endedSessionIDs[tid] = nil
         resumingEnded[tid] = nil
+        if asleepTerminals[tid] != nil { setAsleep(tid, nil) }
+        keepAwakeTerminals.remove(tid)
         layoutTerminalRemoved(tid)
         saveWorkspace()
         poll()

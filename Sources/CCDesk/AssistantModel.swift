@@ -201,8 +201,9 @@ enum ProcessRunner {
     }
 
     /// maxOutputBytes：stdout / stderr 各自最多保存这么多字节；超出时终止进程（边读边丢，不会整个读进内存）。
+    /// launched：进程起来后报告它的 pid（在调用线程上）。
     static func capture(_ executable: String, _ args: [String], environment: [String: String]?, cwd: URL?,
-                        timeout: TimeInterval, maxOutputBytes: Int = .max) -> Capture {
+                        timeout: TimeInterval, maxOutputBytes: Int = .max, launched: ((Int32) -> Void)? = nil) -> Capture {
         let process = Process()
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = args
@@ -214,6 +215,7 @@ enum ProcessRunner {
         process.standardError = err
         process.standardInput = FileHandle.nullDevice
         do { try process.run() } catch { return .failed(error.localizedDescription) }
+        launched?(process.processIdentifier)
 
         let stop = {
             process.terminate()

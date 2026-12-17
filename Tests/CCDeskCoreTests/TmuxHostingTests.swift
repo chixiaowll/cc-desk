@@ -57,7 +57,14 @@ final class TmuxHostingTests: XCTestCase {
         XCTAssertTrue(conf.contains("terminal-features[90] 'xterm*:RGB:"))
         // 不应出现任何键盘绑定（只允许鼠标 / 复制模式内的鼠标绑定）。
         for line in conf.split(separator: "\n") where line.hasPrefix("bind") {
-            XCTAssertTrue(line.contains("Wheel") || line.contains("Mouse"), "unexpected binding: \(line)")
+            XCTAssertTrue(["Wheel", "Mouse", "DoubleClick", "TripleClick"].contains { line.contains($0) },
+                          "unexpected binding: \(line)")
+        }
+        // 往上翻着复制完停在原处，在最底下复制完退出复制模式。
+        for event in ["MouseDragEnd1Pane", "DoubleClick1Pane", "TripleClick1Pane"] {
+            let line = conf.split(separator: "\n").first { $0.contains("copy-mode \(event)") }
+            XCTAssertTrue(line?.contains("if -F '#{scroll_position}' { send -X copy-pipe } { send -X copy-pipe-and-cancel }") == true,
+                          event)
         }
     }
 
@@ -205,7 +212,7 @@ final class TmuxHostingTests: XCTestCase {
             WorkspaceEntry(terminalID: b, cwd: "/p", sessionID: nil, name: "p", kind: .pi),
         ]
         let plan = TerminalRestorePlanner.plan(entries: entries, liveSessions: [], directoryExists: { _ in true })
-        XCTAssertEqual(plan.items.map(\.decision), [.create(command: "claude --resume 'abc'"), .create(command: "pi")])
+        XCTAssertEqual(plan.items.map(\.decision), [.create(command: #"claude --resume 'abc' --settings '{"tui":"fullscreen"}'"#), .create(command: "pi")])
         XCTAssertEqual(plan.adopted, [])
         XCTAssertEqual(TerminalRestorePlanner.kind(for: entries[0]), .claude)
         XCTAssertEqual(TerminalRestorePlanner.kind(for: entries[1]), .pi)
@@ -251,5 +258,33 @@ final class TmuxReattachPolicyTests: XCTestCase {
         XCTAssertEqual(policy.onClientExit(state: .noServer, clientExitedCleanly: true, now: Date()), .remove)
         // 服务器被结束 / 崩溃：客户端以 1 退出，保留会话信息。
         XCTAssertEqual(policy.onClientExit(state: .noServer, clientExitedCleanly: false, now: Date()), .serverLost)
+    }
+}
+
+final class ClaudeFullscreenTests: XCTestCase {
+    func testFullscreenAddsTheTuiSettingToLaunchAndResume() {
+        XCTAssertEqual(ClaudeAdapter(fullscreen: false).launchCommand(), "claude")
+        XCTAssertEqual(ClaudeAdapter(fullscreen: false).resumeCommand(sessionID: "s1"), "claude --resume 's1'")
+        let full = ClaudeAdapter(fullscreen: true)
+        XCTAssertEqual(full.launchCommand(), #"claude --settings '{"tui":"fullscreen"}'"#)
+        XCTAssertEqual(full.resumeCommand(sessionID: "s1"), #"claude --resume 's1' --settings '{"tui":"fullscreen"}'"#)
+        XCTAssertEqual(full.launchCommand(prompt: "看看"), #"claude --settings '{"tui":"fullscreen"}' '看看'"#)
+    }
+
+    func testApprovalScrollsBackOnlyWithMouseEvents() {
+        let scroll = PermissionPrompt.scrollToBottom
+        XCTAssertTrue(scroll.hasPrefix("\u{1b}[<65;1;1M"), "滚轮向下的 SGR 鼠标事件")
+        XCTAssertEqual(scroll.components(separatedBy: "\u{1b}[<65;1;1M").count - 1, 60)
+        XCTAssertFalse(scroll.contains("\r"), "不含回车，不会误批")
+        let id = UUID()
+        let command = TmuxCommand(socket: "ccdesk", configPath: "/c")
+        XCTAssertEqual(Array(command.sendLiteral(terminalID: id, text: "x").suffix(5)),
+                       ["send-keys", "-t", "=ccdesk-\(id.uuidString):", "-l", "x"])
+        XCTAssertEqual(command.paneWantsMouse(terminalID: id).last, "#{mouse_any_flag} #{pane_current_command}")
+        XCTAssertTrue(TmuxPaneMouse.isClaudeFullscreen("1 claude.exe\n"))
+        XCTAssertTrue(TmuxPaneMouse.isClaudeFullscreen("1 claude"))
+        XCTAssertFalse(TmuxPaneMouse.isClaudeFullscreen("0 claude.exe"), "普通显示的 Claude 不发")
+        XCTAssertFalse(TmuxPaneMouse.isClaudeFullscreen("1 node"), "别的程序不碰")
+        XCTAssertFalse(TmuxPaneMouse.isClaudeFullscreen(""))
     }
 }

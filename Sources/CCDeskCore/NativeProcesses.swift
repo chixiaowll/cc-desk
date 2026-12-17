@@ -165,7 +165,7 @@ public final class NativeProcessReader: @unchecked Sendable {
         #endif
     }
 
-    private static func executablePath(pid: Int32) -> String? {
+    public static func executablePath(pid: Int32) -> String? {
         #if canImport(Darwin)
         var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
         let length = proc_pidpath(pid, &buffer, UInt32(buffer.count))

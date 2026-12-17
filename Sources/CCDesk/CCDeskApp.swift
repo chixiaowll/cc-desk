@@ -100,6 +100,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         // 顾问的 claude（连同它启动的 git 等）不随 App 退出：结束整个进程组。
         model.work.cancelAll()
+        model.team.stop()
+        model.slack.stop()
         model.conversation.turnOff()
         model.companion.shutdown()
         NaturalSpeechEngine.shared.unload()
@@ -182,6 +184,7 @@ enum CCDeskMain {
         CompanionTest.runIfRequested()
         AssistantAPISelfTest.runIfRequested()
         PushSecretImport.runIfRequested()
+        BotsSelfTest.runIfRequested()
         CLICommand.runIfRequested()
         InboxSnapshot.runIfRequested()
         SingleInstance.acquireOrHandOff()

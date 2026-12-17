@@ -117,9 +117,9 @@ final class ClaudeResumeTests: XCTestCase {
         let live = ["bg2": ClaudeBackgroundJobs.Job(jobID: "j9", pid: 5)]
         XCTAssertEqual(ClaudeResume.command(sessionID: "orig", aliases: aliases, liveJobs: live).command, "claude attach 'j9'")
         let ended = ClaudeResume.command(sessionID: "orig", aliases: aliases, liveJobs: [:])
-        XCTAssertEqual(ended.command, "claude --resume 'bg2'")
+        XCTAssertEqual(ended.command, #"claude --resume 'bg2' --settings '{"tui":"fullscreen"}'"#)
         XCTAssertEqual(ended.sessionID, "bg2")
-        XCTAssertEqual(ClaudeResume.command(sessionID: "plain", aliases: [:], liveJobs: [:]).command, "claude --resume 'plain'")
+        XCTAssertEqual(ClaudeResume.command(sessionID: "plain", aliases: [:], liveJobs: [:]).command, #"claude --resume 'plain' --settings '{"tui":"fullscreen"}'"#)
         // 环形的别名不会死循环。
         XCTAssertEqual(ClaudeResume.target(sessionID: "a", aliases: ["a": "b", "b": "a"]).count, 1)
     }

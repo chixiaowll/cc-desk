@@ -14,14 +14,11 @@ struct GroupHeaderLabel: View {
     var body: some View {
         HStack(spacing: 4) {
             HStack(spacing: 9) {
-                Image(systemName: "folder")
-                    .uiFont(size: 12.5)
-                    .foregroundStyle(theme.fg2)
-                    .frame(width: uiScale.metric(26))
+                // 侧栏 v2：项目名是灰色小字分组，比下面的会话轻（不要文件夹图标、不加粗大字）。
                 HStack(spacing: 6) {
                     Text(group.title)
-                        .uiFont(size: 13, weight: .semibold)
-                        .foregroundStyle(theme.fg1)
+                        .uiFont(size: 11.5, weight: .semibold)
+                        .foregroundStyle(theme.fg3)
                         .lineLimit(1)
                         .truncationMode(.tail)
                         .layoutPriority(1)
@@ -35,7 +32,7 @@ struct GroupHeaderLabel: View {
                     }
                 }
             }
-            .padding(.leading, 8)
+            .padding(.leading, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
             GroupCounts(group: group, collapsed: collapsed, theme: theme)
                 .opacity(countsHidden ? 0 : 1)
@@ -47,7 +44,7 @@ struct GroupHeaderLabel: View {
                 .frame(width: uiScale.metric(16))
         }
         .padding(.trailing, 6)
-        .frame(height: uiScale.metric(28))
+        .frame(height: uiScale.metric(24))
     }
 }
 

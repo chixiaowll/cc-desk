@@ -142,16 +142,49 @@ struct PaneTerminalHost: NSViewRepresentable {
             applyFrames()
         }
 
-        private func applyFrames() {
+        override func viewDidEndLiveResize() {
+            super.viewDidEndLiveResize()
+            applyFrames(settled: true)
+        }
+
+        /// 正在显示的终端改尺寸要等布局停稳（这么久没有新变化、也不在拖窗口边）再改。
+        static let sizeSettle: TimeInterval = 0.15
+        private var settleWork: DispatchWorkItem?
+
+        /// 终端每改一次尺寸，里面的 Claude Code 就按新宽度把最后一段输出重画一遍；那段比一屏长时，滚进 tmux 历史的
+        /// 旧那份擦不掉，往上翻就是好几份重复。所以正在显示的终端尺寸变了（侧栏开合、拖窗口、分屏的动画会一帧帧地变），
+        /// 先只挪位置，等停稳了一次改到最终尺寸；刚显示出来的、只挪位置的照常立即改。
+        private func applyFrames(settled: Bool = false) {
+            var waiting = false
             // 只动确实还在这里的视图：刚被独立窗口接走的终端还留在旧名单里（下一次 adopt 前），
             // 不能按「布局里没有它」把它隐藏，否则独立窗口一片空白。
             for (id, view) in views where view.superview === self {
                 if let frame = terminalFrames[id] {
-                    if view.frame != frame { view.frame = frame }
+                    if view.frame != frame {
+                        if settled || view.isHidden || view.frame.isEmpty || view.frame.size == frame.size {
+                            view.frame = frame
+                        } else {
+                            if view.frame.origin != frame.origin { view.setFrameOrigin(frame.origin) }
+                            waiting = true
+                        }
+                    }
                     if view.isHidden { view.isHidden = false }
                 } else if !view.isHidden {
                     view.isHidden = true
                 }
+            }
+            if settled {
+                settleWork?.cancel()
+                settleWork = nil
+            } else if waiting {
+                settleWork?.cancel()
+                guard !inLiveResize else { return }
+                let work = DispatchWorkItem { [weak self] in
+                    self?.settleWork = nil
+                    self?.applyFrames(settled: true)
+                }
+                settleWork = work
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.sizeSettle, execute: work)
             }
         }
 

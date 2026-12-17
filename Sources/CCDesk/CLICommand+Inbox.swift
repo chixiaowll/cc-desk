@@ -106,6 +106,8 @@ extension CLICommand {
         let reply = options.text("reply")
         if case .some(nil) = body { return fail("cannot read --body-file") }
         if case .some(nil) = reply { return fail("cannot read --reply-file") }
+        let note = options.text("note")
+        if case .some(nil) = note { return fail("cannot read --note-file") }
         let env = ProcessInfo.processInfo.environment
         let now = Date()
         let new = InboxItem(id: id,
@@ -116,6 +118,11 @@ extension CLICommand {
                             platform: options.values["--platform"], conversation: options.values["--conversation"],
                             sender: options.values["--sender"], createdAt: now)
         do {
+            // 给你看的说明（查到的依据、拿不准的地方）：记成 agent 的一句话，显示在右边 AI 助手栏，不改原消息。
+            // 先记说明再存条目：App 看到条目变化时说明已经在了。
+            if let text = (note ?? nil)?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+                _ = try db.addMessage(InboxMessage(itemID: id, role: .agent, text: text, at: now))
+            }
             let item = try db.save(new)
             print(options.flags.contains("--json") ? json(item) : item.id)
         } catch {

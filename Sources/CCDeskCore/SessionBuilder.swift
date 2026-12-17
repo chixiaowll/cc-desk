@@ -12,9 +12,11 @@ public struct EmbeddedTerminalInfo: Equatable, Sendable {
     public let lastKind: AgentKind
     /// agent 退出的时间（若已知）。
     public let endedAt: Date?
+    /// agent 是空闲休眠让它退出的。
+    public let asleep: Bool
 
     public init(id: UUID, cwd: String, tty: String?, title: String, createdAt: Date,
-                lastSessionID: String? = nil, lastKind: AgentKind = .claude, endedAt: Date? = nil) {
+                lastSessionID: String? = nil, lastKind: AgentKind = .claude, endedAt: Date? = nil, asleep: Bool = false) {
         self.id = id
         self.cwd = cwd
         self.tty = tty
@@ -23,6 +25,7 @@ public struct EmbeddedTerminalInfo: Equatable, Sendable {
         self.lastSessionID = lastSessionID
         self.lastKind = lastKind
         self.endedAt = endedAt
+        self.asleep = asleep
     }
 }
 
@@ -61,11 +64,17 @@ public enum SessionBuilder {
         return .other(tty: tty)
     }
 
-    /// CC Desk 自己在后台起的 agent（语音助手的 `claude -p`，工作目录 ~/.cc-desk/…）：不显示在侧栏。
+    /// CC Desk 自己在后台起的 agent（语音助手的 `claude -p`，工作目录 ~/.cc-desk/…）：不显示在侧栏，会话记录不进历史。
     public static let internalDirectory = (NSHomeDirectory() as NSString).appendingPathComponent(".cc-desk")
 
     static func isInternal(cwd: String, internalDirectory: String) -> Bool {
         cwd == internalDirectory || cwd.hasPrefix(internalDirectory + "/")
+    }
+
+    /// 专家团队的成员在群目录里、机器人在家目录里后台跑的 `claude -p`（入口 sdk-cli，见 TeamPaths / BotPaths）：不进侧栏。
+    /// 你自己在群目录里开的交互式会话照常显示。
+    static func isTeamRun(cwd: String, entrypoint: String?) -> Bool {
+        entrypoint == "sdk-cli" && (TeamPaths.isTeamDirectory(cwd) || BotPaths.isBotDirectory(cwd))
     }
 
     public static func build(registry: [RegistryEntry], processes: ProcessTable,
@@ -84,7 +93,8 @@ public enum SessionBuilder {
         // pid 存活且其 ps comm 的最后一段确为 "claude" 才算有效；否则说明 pid 被复用或记录已过期。
         let live = registry
             .filter { entry in
-                guard !isInternal(cwd: entry.cwd, internalDirectory: internalDirectory) else { return false }
+                guard !isInternal(cwd: entry.cwd, internalDirectory: internalDirectory),
+                      !isTeamRun(cwd: entry.cwd, entrypoint: entry.entrypoint) else { return false }
                 guard let proc = processes.byPID[entry.pid] else { return false }
                 let lastComponent = proc.command.split(separator: "/").last.map(String.init) ?? proc.command
                 return lastComponent == "claude"
@@ -140,7 +150,7 @@ public enum SessionBuilder {
                     id: "term:\(info.id.uuidString)", kind: info.lastKind, sessionID: sid, pid: nil, tty: info.tty,
                     cwd: info.cwd, name: info.title, nameIsDerived: false,
                     host: .embedded(terminalID: info.id), status: .ended,
-                    statusChangedAt: info.endedAt ?? info.createdAt))
+                    statusChangedAt: info.endedAt ?? info.createdAt, asleep: info.asleep))
                 continue
             }
             result.append(AgentSession(

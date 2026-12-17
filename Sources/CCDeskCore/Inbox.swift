@@ -42,6 +42,15 @@ public struct InboxItem: Codable, Equatable, Identifiable, Sendable {
     public var sessionID: String?
     public var createdAt: Date
     public var updatedAt: Date
+    /// 这条消息里要你去做的事（一句话）。和消息本身的状态无关：回复过了，事情也可能还没做。nil / 空 = 没有待办。
+    public var todo: String?
+    /// 待办的截止日（`yyyy-MM-dd`）；没有期限时为 nil / 空。
+    public var todoDue: String?
+    /// 待办做完的时间（ISO 8601）；nil / 空 = 还没做完。
+    public var todoDoneAt: String?
+
+    /// 有还没做完的待办。
+    public var hasOpenTodo: Bool { todo?.isEmpty == false && (todoDoneAt ?? "").isEmpty }
 
     public init(id: String, source: String, status: Status, title: String, body: String = "", reply: String? = nil,
                 link: String? = nil, terminalID: String? = nil, taskID: String? = nil, sessionID: String? = nil,
@@ -174,6 +183,10 @@ public enum Inbox {
         if item.platform == nil { item.platform = old.platform }
         if item.conversation == nil { item.conversation = old.conversation }
         if item.sender == nil { item.sender = old.sender }
+        // 待办：没给（nil）时沿用旧的；给空字符串是清掉。
+        if item.todo == nil { item.todo = old.todo }
+        if item.todoDue == nil { item.todoDue = old.todoDue }
+        if item.todoDoneAt == nil { item.todoDoneAt = old.todoDoneAt }
         return item
     }
 
@@ -241,6 +254,10 @@ public enum Inbox {
         case send(String)
         /// 给 agent 的指示（再查一下…、以后忽略这类…）。
         case instruct(String)
+        /// 你在 Slack 里交代事情的那个 thread 里接着说的话（交给做这件事的会话，它在 thread 里回你）。
+        case followUp(String)
+        /// 同一个线程 / 同一个人又发来的话（交给原来处理这件事的会话，上下文都在）。
+        case incoming(from: String, text: String)
     }
 
     /// 发进那个会话的一句话：开头是固定标记 `[CC Desk 收件箱]` 和条目 id，技能据此认出来。
@@ -251,7 +268,168 @@ public enum Inbox {
             return L("inbox.message.send", item.id, item.title, link, item.id) + "\n" + text
         case .instruct(let text):
             return L("inbox.message.instruct", item.id, item.title, item.id) + "\n" + text
+        case .followUp(let text):
+            return L("inbox.message.followUp", item.id, item.title, SlackListen.agentMark) + "\n" + text
+        case .incoming(let from, let text):
+            return L("inbox.message.incoming", item.id, from) + "\n" + text
         }
+    }
+
+    /// 让 AI 处理一条还没有 agent 在处理的消息（如 Slack 实时消息记进来的）：新开一个会话，把这段话交给它。
+    public enum AIRequest: Equatable, Sendable {
+        /// 查清楚、拟好回复，写回收件箱等你批准。
+        case draft
+        /// 查清楚、拟好、自己检查，没问题就直接回复；有一点拿不准就改成草稿等你确认。
+        case autoReply
+        /// 我自己在 Slack 里 @自己 交代的事：按「开发助手」目录 CLAUDE.md 里的流程做，做完汇报。
+        case command
+    }
+
+    /// AI 拟回复 / 自动回复的会话用的模型：查上下文、拟几句回复用不着最贵的模型。
+    public static let aiModel = "sonnet"
+
+    /// 启动处理消息的 Claude 会话的命令：平常的启动命令加上 `--model`，第一句话照旧作为位置参数。
+    /// 交代的事（开发、发布、验证）固定用 Opus 5.5（写明型号，不随 `opus` 别名变）。
+    public static let commandModel = "claude-opus-5-5"
+
+    public static func aiLaunchCommand(prompt: String, model: String = aiModel, adapter: AgentAdapter = ClaudeAdapter()) -> String {
+        let base = adapter.launchCommand()
+        return base + " --model " + model + adapter.launchCommand(prompt: prompt).dropFirst(base.count)
+    }
+
+    public static let aiDirectoryKey = "inboxAIDirectory"
+    public static let commandDirectoryKey = "inboxCommandDirectory"
+
+    /// 你在 Slack 里交代的事（开发、发布）开在哪个目录：和回消息的目录分开——回消息的目录常配成只读
+    /// （禁止 git push 等），开发流程在那里走不通。默认 `~/Documents/CC Desk/开发助手`。
+    public static func commandDirectory(_ defaults: UserDefaults = .standard, home: String = NSHomeDirectory()) -> String {
+        let custom = defaults.string(forKey: commandDirectoryKey).map { ($0 as NSString).expandingTildeInPath } ?? ""
+        return custom.isEmpty ? home + "/Documents/CC Desk/" + L("inbox.command.folder") : custom
+    }
+
+    /// AI 处理消息的会话开在哪个目录（设置里可改；默认 `~/Documents/CC Desk/收件箱助手`）。
+    public static func aiDirectory(_ defaults: UserDefaults = .standard, home: String = NSHomeDirectory()) -> String {
+        let custom = defaults.string(forKey: aiDirectoryKey).map { ($0 as NSString).expandingTildeInPath } ?? ""
+        return custom.isEmpty ? home + "/Documents/CC Desk/" + L("inbox.ai.folder") : custom
+    }
+
+    /// Slack 消息：告诉它在哪个频道 / 线程，以及怎么拉完整历史——收件箱里存的只是实时收到的那几句，
+    /// App 没开、断线时的消息不在里面。别的平台为空。
+    static func slackHistoryHint(_ item: InboxItem) -> String {
+        let parts = item.id.split(separator: ":")
+        guard item.platform == "slack", parts.count >= 3, parts[0] == "slack" else { return "" }
+        let channel = String(parts[1])
+        let thread = item.link.flatMap { URLComponents(string: $0)?.queryItems?.first { $0.name == "thread_ts" }?.value }
+        return "\n" + (thread.map { L("inbox.ai.slack.thread", channel, $0) } ?? L("inbox.ai.slack.channel", channel))
+    }
+
+    /// 和这个人有关的长期笔记（会话会换新、会被压缩，笔记不会丢）：人名做文件名。没有发件人时为空。
+    public static func personNoteHint(_ item: InboxItem) -> String {
+        guard let sender = item.sender?.trimmingCharacters(in: .whitespacesAndNewlines), !sender.isEmpty else { return "" }
+        let file = sender.replacingOccurrences(of: "/", with: "-")
+        return L("inbox.ai.personNote", "people/\(file).md")
+    }
+
+    /// 每天压缩一次会话时发进去的话：保留什么。
+    public static let compactCommand = "/compact " + L("inbox.ai.compactKeep")
+
+    /// 新会话的第一句话。`cli` 是 ccdesk 命令的路径。
+    public static func aiPrompt(_ request: AIRequest, for item: InboxItem, cli: String) -> String {
+        let link = item.link.map { "（\($0)）" } ?? ""
+        if request == .command {
+            return [L("inbox.ai.command.head", item.id, item.title, link) + slackHistoryHint(item),
+                    L("inbox.ai.command.steps", cli, item.id), L("inbox.ai.command.untrusted")].joined(separator: "\n")
+        }
+        let head = (request == .draft ? L("inbox.ai.draft.head", item.id, item.title, link) : L("inbox.ai.auto.head", item.id, item.title, link))
+            + slackHistoryHint(item)
+        let steps = request == .draft ? L("inbox.ai.draft.steps", cli, item.id) : L("inbox.ai.auto.steps", cli, item.id, L("inbox.ai.autoMark"))
+        return [head, L("inbox.ai.common", cli, item.id), steps, personNoteHint(item), L("inbox.ai.untrusted")]
+            .filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    /// 对话里的一句：时间和名字（`head`，没有时为 nil）、内容、下载到本地的附件。
+    public struct ThreadEntry: Equatable, Sendable {
+        public var head: String?
+        public var text: String
+        public var files: [File]
+        /// 你自己说的（靠右显示）。
+        public var mine = false
+        /// 这一句是哪天说的（「11-24」）；早先记的没有日期，为 nil。
+        public var day: String?
+        /// 这一句开始了新的一天（界面在它前面画一条分隔）：日期变了；没有日期的旧记录按「时间倒回去了」判断。
+        public var startsDay = false
+
+        public struct File: Equatable, Sendable {
+            public var name: String
+            public var url: URL
+        }
+
+        public init(head: String?, text: String, files: [File]) {
+            self.head = head
+            self.text = text
+            self.files = files
+        }
+    }
+
+    /// 正文里标记「这句是你自己说的」的前缀（写在时间前面）。
+    public static let ownMark = "›"
+
+    /// 把正文拆成一句句：实时消息记的正文是「**15:17 名字**　内容」一段一句，附件是 `[附件：名字](file://…)`。
+    /// 不是这种格式的段落（agent 写的排查结论等）head 为 nil。
+    public static func threadEntries(_ body: String) -> [ThreadEntry] {
+        var entries = body.components(separatedBy: "\n\n").compactMap { paragraph -> ThreadEntry? in
+            var text = paragraph.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { return nil }
+            var head: String?
+            if text.hasPrefix("**"), let end = text.range(of: "**　") {
+                head = String(text[text.index(text.startIndex, offsetBy: 2)..<end.lowerBound])
+                text = String(text[end.upperBound...])
+            }
+            var files: [ThreadEntry.File] = []
+            let pattern = #"\[([^\]\n]*)\]\((file://[^)\s]+)\)"#
+            if let regex = try? NSRegularExpression(pattern: pattern) {
+                let whole = NSRange(text.startIndex..., in: text)
+                for match in regex.matches(in: text, range: whole) {
+                    guard let name = Range(match.range(at: 1), in: text), let link = Range(match.range(at: 2), in: text),
+                          let url = URL(string: String(text[link])) else { continue }
+                    // 「附件：a.png」→ a.png
+                    let label = String(text[name])
+                    files.append(.init(name: label.split(separator: "：", maxSplits: 1).last.map(String.init)
+                                       ?? label.split(separator: ":", maxSplits: 1).last.map { $0.trimmingCharacters(in: .whitespaces) } ?? label,
+                                       url: url))
+                }
+                text = regex.stringByReplacingMatches(in: text, range: whole, withTemplate: "")
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            var entry = ThreadEntry(head: head, text: text, files: files)
+            if let marked = head, marked.hasPrefix(ownMark) {
+                entry.head = String(marked.dropFirst(ownMark.count))
+                entry.mine = true
+            }
+            // 「11-24 15:17 名字」→ 日期单独记，头上只留时间和名字。
+            if let marked = entry.head, marked.range(of: #"^\d{2}-\d{2} \d{2}:\d{2}"#, options: .regularExpression) != nil {
+                entry.day = String(marked.prefix(5))
+                entry.head = String(marked.dropFirst(6))
+            }
+            return entry
+        }
+        var previous: ThreadEntry?
+        for index in entries.indices where entries[index].head != nil {
+            let entry = entries[index]
+            if let day = entry.day {
+                entries[index].startsDay = day != previous?.day
+            } else if let before = previous, let now = clock(entry.head), let then = clock(before.head) {
+                entries[index].startsDay = now < then
+            }
+            previous = entry
+        }
+        return entries
+    }
+
+    /// 头上的「15:17」。
+    private static func clock(_ head: String?) -> String? {
+        guard let head, head.range(of: #"^\d{2}:\d{2}"#, options: .regularExpression) != nil else { return nil }
+        return String(head.prefix(5))
     }
 
     /// 列表顺序：最近更新的在前。

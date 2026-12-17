@@ -84,7 +84,7 @@ final class ScheduledTasksTests: XCTestCase {
         var t = ScheduledTask(name: "t", schedule: weekdays630, directory: "/w", agent: .claude, prompt: "p",
                               allowedTools: ["Bash(ccdesk:*)", "Edit(./**)"], environment: ["SOURCE": "cc desk", "bad name": "x"])
         let command = ScheduledTasks.command(for: t, prompt: "整理今天", binDirectory: "/b")
-        XCTAssertEqual(command, #"PATH="/b:$PATH" CC_DESK_TASK='t' SOURCE='cc desk' claude '整理今天' --settings '{"permissions":{"allow":["Bash(ccdesk:*)","Edit(./**)"]}}'"#,
+        XCTAssertEqual(command, #"PATH="/b:$PATH" CC_DESK_TASK='t' SOURCE='cc desk' claude '整理今天' --settings '{"permissions":{"allow":["Bash(ccdesk:*)","Edit(./**)"]},"tui":"fullscreen"}'"#,
                        "提示词在 --settings 前面；不合法的环境变量名跳过")
         t.agent = .codex
         XCTAssertEqual(ScheduledTasks.command(for: t, prompt: "x", binDirectory: "/b"),
@@ -98,7 +98,10 @@ final class ScheduledTasksTests: XCTestCase {
         XCTAssertNil(ScheduledTasks.permissionSettings([]))
         let t = ScheduledTask(name: "t", schedule: weekdays630, directory: "/w", agent: .claude, prompt: "p", allowedTools: ["it's"])
         XCTAssertEqual(ScheduledTasks.command(for: t, prompt: "p", binDirectory: "/b"),
-                       #"PATH="/b:$PATH" CC_DESK_TASK='t' claude 'p' --settings '{"permissions":{"allow":["it'\''s"]}}'"#)
+                       #"PATH="/b:$PATH" CC_DESK_TASK='t' claude 'p' --settings '{"permissions":{"allow":["it'\''s"]},"tui":"fullscreen"}'"#)
+        let none = ScheduledTask(name: "t", schedule: weekdays630, directory: "/w", agent: .claude, prompt: "p")
+        XCTAssertEqual(ScheduledTasks.command(for: none, prompt: "p", binDirectory: "/b"),
+                       #"PATH="/b:$PATH" CC_DESK_TASK='t' claude 'p' --settings '{"tui":"fullscreen"}'"#, "只有一个 --settings")
     }
 
     func testBackgroundRunsUsePrintModeWithoutPromptsAndKeepTheSession() {

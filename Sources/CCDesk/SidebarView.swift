@@ -10,9 +10,6 @@ struct SidebarView: View {
     @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var themes = ThemeStore.shared
 
-    /// 「全部会话」收起：只留标题行，「最近活跃」占满侧栏（设计 §37）。
-    @AppStorage("sidebarAllCollapsed") private var allCollapsed = false
-
     init(model: AppModel) {
         self.model = model
         _clock = ObservedObject(wrappedValue: model.clock)
@@ -21,149 +18,101 @@ struct SidebarView: View {
     var body: some View {
         let theme = themes.theme(for: colorScheme)
         let groups = model.groups
-        let layout = SidebarLayout.build(groups, now: clock.now, order: model.recentOrder, sinking: model.quietRowIDs)
+        let layout = SidebarLayout.build(groups, now: clock.now)
+        // 侧栏 v2（docs/design/sidebar-v2.html）：需要你 → 机器人 → 会话（滚动）→ 底部一行休眠 → 用量。
         VStack(spacing: 0) {
-            // 上面是稳定的全部会话列表，底部是最近活跃快捷栏（离鼠标近，⌘1–9、⌘[ / ⌘] 只在这里切换；设计 §37）。
-            SidebarSplit(showsBottom: !groups.isEmpty, theme: theme) {
-                OthersPane(model: model, layout: layout, isEmpty: groups.isEmpty, now: clock.now, theme: theme,
-                           collapsed: allCollapsed) {
-                    withAnimation(.easeInOut(duration: 0.18)) { allCollapsed.toggle() }
-                }
+            SidebarTopBlocks(model: model, bots: model.bots, inbox: model.inbox,
+                             waitingRows: layout.awakeRows.filter { if case .waiting = $0.session.status { return true }; return false },
+                             theme: theme)
+            SessionList(model: model, layout: layout, now: clock.now, theme: theme)
                 .equatable()
-            } bottom: {
-                RecentDock(model: model, rows: layout.recent, now: clock.now, theme: theme)
-                    .equatable()
-            }
+            InboxPill(inbox: model.inbox, theme: theme)
             SidebarFooter(rows: groups.flatMap(\.rows), usage: model.claudeUsage, now: clock.now, theme: theme,
                           tokens: model.tokenOverview,
                           onOpenUsage: { model.refreshUsageNow(); model.refreshTokens(force: true) })
         }
         .background(theme.side.ignoresSafeArea())
+        // 工具栏只留：搜索（历史会话）、新建（会话 / 终端）、更多（收件箱、机器人、技能库、团队）。
+        // 收件箱和机器人等你的事已经在「需要你」里，这里只是打开窗口的入口。
         .toolbar {
             ToolbarItem {
-                Button { model.showNewSession = true } label: { Image(systemName: "plus") }
-                    .help(L("toolbar.newSession.help"))
+                Button { model.showHistoryPalette = true } label: { Image(systemName: "magnifyingglass") }
+                    .help(L("toolbar.search.help"))
             }
             ToolbarItem {
-                Button { model.newTerminalHere() } label: { Image(systemName: "terminal") }
-                    .help(L("toolbar.newTerminal.help"))
+                Menu {
+                    Button(L("toolbar.new.session")) { model.showNewSession = true }
+                    Button(L("toolbar.new.terminal")) { model.newTerminalHere() }
+                } label: { Image(systemName: "plus") }
+                .menuIndicator(.hidden)
+                .help(L("toolbar.new.help"))
             }
             ToolbarItem {
-                Button { model.showHistoryPalette = true } label: { Image(systemName: "clock") }
-                    .help(L("toolbar.history.help"))
-            }
-            ToolbarItem { InboxToolbarButton(inbox: model.inbox, model: model) }
-            ToolbarItem {
-                Button { model.skills.showWindow() } label: { Image(systemName: "books.vertical") }
-                    .help(L("toolbar.skills.help"))
+                Menu {
+                    Button(L("toolbar.more.history")) { model.showHistoryPalette = true }
+                    Divider()
+                    Button(L("toolbar.more.inbox")) { model.inbox.showWindow() }
+                    Button(L("toolbar.more.bots")) { model.bots.showWindow() }
+                    Button(L("toolbar.more.skills")) { model.skills.showWindow() }
+                    Button(L("toolbar.more.team")) { model.team.showWindow() }
+                } label: { Image(systemName: "ellipsis.circle") }
+                .menuIndicator(.hidden)
+                .help(L("toolbar.more.help"))
             }
             ToolbarItem { AssistantResultsButton(work: model.work, companion: model.companion) }
         }
     }
 }
 
-/// 侧栏主体（设计 §37）：上面「全部会话」列表，底部「最近活跃」固定占拖分割线设定的比例（默认一半，20%–80%）。
-/// 「全部会话」收起时只隐藏列表，「最近活跃」的位置和高度不变（点击位置不跟着跳）。
-/// 拖动中的比例放在 @State，松手才写进 UserDefaults；两部分内容是 Equatable 视图，高度变化不会让每一行重新计算，拖起来不卡。
-struct SidebarSplit<Top: View, Bottom: View>: View {
-    let showsBottom: Bool
+/// 会话列表（侧栏 v2）：醒着的会话是主列表，从上往下、按目录分组、顺序固定，放不下就滚动；
+/// 休眠的会话收成最底下一行「休眠 N ›」，点开在这一行上方展开（单独滚动，最多占侧栏的一半）。
+struct SessionList: View, Equatable {
+    @ObservedObject var model: AppModel
+    let layout: SidebarLayout.Result
+    let now: Date
     let theme: Theme
-    let top: Top
-    let bottom: Bottom
 
-    @AppStorage("sidebarRecentRatio") private var storedRatio: Double = 0.5
-    @State private var dragRatio: Double?
-    @State private var dragStart: Double?
-
-    init(showsBottom: Bool, theme: Theme, @ViewBuilder top: () -> Top, @ViewBuilder bottom: () -> Bottom) {
-        self.showsBottom = showsBottom
-        self.theme = theme
-        self.top = top()
-        self.bottom = bottom()
+    /// 只比较外部传入的内容（模型的变化由 @ObservedObject 自己触发重绘）。
+    static func == (lhs: SessionList, rhs: SessionList) -> Bool {
+        lhs.model === rhs.model && lhs.layout == rhs.layout && lhs.now == rhs.now
+            && lhs.theme.id == rhs.theme.id && lhs.theme.isDark == rhs.theme.isDark
     }
 
     var body: some View {
         GeometryReader { proxy in
-            let total = max(0, proxy.size.height - SidebarSplitHandle.height)
-            let height = max(total * (dragRatio ?? storedRatio), min(60, total))
-            VStack(spacing: 0) {
-                top.frame(maxHeight: .infinity)
-                if showsBottom {
-                    SidebarSplitHandle(theme: theme, onDrag: { dy in
-                        guard total > 0 else { return }
-                        // 往上拖（dy 为负）快捷栏变高。
-                        let base = dragStart ?? storedRatio
-                        if dragStart == nil { dragStart = base }
-                        dragRatio = min(max(base - Double(dy) / total, 0.2), 0.8)
-                    }, onEnd: {
-                        if let dragRatio { storedRatio = dragRatio }
-                        dragRatio = nil
-                        dragStart = nil
-                    }, onDoubleClick: { storedRatio = 0.5 })
-                    bottom.frame(height: height)
-                }
-            }
-        }
-    }
-}
-
-/// 上面「全部会话」：所有会话按目录分组（单会话目录合并成一行），超过 24 小时没动的收进「不活跃」。
-/// 会话不会因为变活跃而挪走，位置稳定。标题行固定在顶部，点它收起 / 展开列表（收起时只留标题行，下面空着，
-/// 「最近活跃」不挪位置）。
-struct OthersPane: View, Equatable {
-    @ObservedObject var model: AppModel
-    let layout: SidebarLayout.Result
-    let isEmpty: Bool
-    let now: Date
-    let theme: Theme
-    let collapsed: Bool
-    let toggle: () -> Void
-
-    /// 只比较外部传入的内容（模型的变化由 @ObservedObject 自己触发重绘）。
-    static func == (lhs: OthersPane, rhs: OthersPane) -> Bool {
-        lhs.model === rhs.model && lhs.layout == rhs.layout && lhs.isEmpty == rhs.isEmpty && lhs.now == rhs.now
-            && lhs.collapsed == rhs.collapsed && lhs.theme.id == rhs.theme.id && lhs.theme.isDark == rhs.theme.isDark
-    }
-
-    var body: some View {
         VStack(spacing: 0) {
-            if !isEmpty {
-                Button(action: toggle) {
-                    PaneSectionTitle(text: L("sidebar.others"), count: layout.others.reduce(0) { $0 + $1.rows.count }
-                                         + layout.inactive.reduce(0) { $0 + $1.rows.count },
-                                     icon: "folder", tint: theme.fg3, chevron: collapsed, theme: theme)
+            ScrollView {
+                if !layout.awake.isEmpty { awake }
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            if !layout.asleep.isEmpty {
+                theme.line.frame(height: 1)
+                Button {
+                    withAnimation(.easeInOut(duration: 0.15)) { model.asleepExpanded.toggle() }
+                } label: {
+                    PaneSectionTitle(text: L("sidebar.section.asleep"), count: layout.asleepRows.count,
+                                     icon: "moon.fill", tint: theme.fg3, chevron: !model.asleepExpanded, theme: theme)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(collapsed ? L("sidebar.all.expand") : L("sidebar.all.collapse"))
+                .help(L("sidebar.section.asleep.help"))
                 .padding(.horizontal, 12)
-            }
-            if !collapsed || isEmpty {
-                list
-            } else {
-                Spacer(minLength: 0)
-            }
-        }
-    }
-
-    private var list: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 2) {
-                groupList(layout.others)
-                if !layout.inactive.isEmpty {
-                    InactiveSectionHeader(count: layout.inactive.reduce(0) { $0 + $1.rows.count },
-                                          expanded: model.inactiveExpanded, theme: theme) {
-                        withAnimation(.easeInOut(duration: 0.15)) { model.inactiveExpanded.toggle() }
+                .padding(.vertical, 2)
+                if model.asleepExpanded {
+                    // 标题在上、列表在下，最多占侧栏的三分之一，单独滚动。
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 2) { groupList(layout.asleep, grouped: false) }
+                            .padding(.horizontal, 12)
+                            .padding(.bottom, 6)
                     }
-                    .padding(.top, layout.others.isEmpty ? 0 : 6)
-                    if model.inactiveExpanded { groupList(layout.inactive) }
+                    .frame(maxHeight: proxy.size.height / 3)
+                    .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .padding(.horizontal, 12)
-            .padding(.bottom, 12)
+        }
         }
         .overlay {
-            if isEmpty {
+            if layout.orderedRows.isEmpty {
                 Text(L("sidebar.empty"))
                     .uiFont(size: 12)
                     .multilineTextAlignment(.center)
@@ -172,107 +121,54 @@ struct OthersPane: View, Equatable {
         }
     }
 
+    private var awake: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            PaneSectionTitle(text: L("sidebar.section.awake"), count: layout.awakeRows.count,
+                             icon: "terminal", tint: theme.fg2, trailing: L("sidebar.section.awake.shortcuts"), theme: theme)
+            groupList(layout.awake, grouped: true)
+            if !layout.cold.isEmpty { coldList }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+    }
+
     /// 一串目录：只有一个会话的目录合并成一行（设计 §35），其余照旧「目录行 + 会话行」。
     @ViewBuilder
-    private func groupList(_ groups: [SessionGroup]) -> some View {
+    /// 「更早」：醒着但空闲 3 天以上的会话，一行一条（标题、项目、时间），按侧栏固定顺序。
+    private var coldList: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 5) {
+                Text(L("sidebar.cold.title")).uiFont(size: 11.5, weight: .semibold).foregroundStyle(theme.fg3)
+                Text(L("sidebar.cold.hint")).uiFont(size: 11).foregroundStyle(theme.fg3.opacity(0.8))
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 24)
+            .padding(.top, 8)
+            ForEach(layout.cold) { row in
+                ColdRowView(row: row, selected: row.id == model.selectedID, now: now, theme: theme)
+                    .onTapGesture { model.activate(row) }
+                    .contextMenu { RowMenu(model: model, row: row) }
+            }
+        }
+    }
+
+    /// grouped：每个目录都显示目录行（侧栏 v2 醒着的会话）；false 时只有一个会话的目录合并成一行（休眠）。
+    private func groupList(_ groups: [SessionGroup], grouped: Bool) -> some View {
         ForEach(Array(groups.enumerated()), id: \.element.id) { index, group in
-            if group.rows.count == 1, let row = group.rows.first {
+            if !grouped, group.rows.count == 1, let row = group.rows.first {
                 SingleSessionGroupRow(model: model, group: group, row: row, now: now, theme: theme)
                     .padding(.bottom, 2)
             } else {
-                let collapsed = model.collapsed.contains(group.id)
-                let previousExpanded = index > 0 && groups[index - 1].rows.count > 1 && !model.collapsed.contains(groups[index - 1].id)
+                // 有在处理、等批准或未读的会话时始终展开，不让折叠把要看的藏起来。
+                let collapsed = model.collapsed.contains(group.id) && !group.rows.contains {
+                    $0.showsUnread || $0.session.status == .working || $0.session.status.isWaiting
+                }
+                let previousExpanded = index > 0 && (grouped || groups[index - 1].rows.count > 1) && !model.collapsed.contains(groups[index - 1].id)
                 GroupSectionView(model: model, group: group, collapsed: collapsed, now: now, theme: theme)
                     .padding(.top, previousExpanded ? 2 : 0)
                     .padding(.bottom, collapsed ? 0 : 8)
             }
         }
-    }
-}
-
-/// 底部「最近活跃」（设计 §37）：主要的操作区。固定占分界线设定的高度（默认一半），用完整的两行会话卡片
-/// （状态、agent、模型、项目名都在），底色与详情区、标题栏的会话标签一致。⌘1–9 按这里从上到下编号，
-/// ⌘[ / ⌘] 也只在这里循环。
-struct RecentDock: View, Equatable {
-    @ObservedObject var model: AppModel
-    let rows: [SidebarRow]
-    let now: Date
-    let theme: Theme
-    @Environment(\.uiScale) private var uiScale
-
-    static func == (lhs: RecentDock, rhs: RecentDock) -> Bool {
-        lhs.model === rhs.model && lhs.rows == rhs.rows && lhs.now == rhs.now
-            && lhs.theme.id == rhs.theme.id && lhs.theme.isDark == rhs.theme.isDark
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 0) {
-                PaneSectionTitle(text: L("sidebar.recent"), count: rows.count, icon: "bolt.fill", tint: theme.accent,
-                                 trailing: rows.isEmpty ? nil : L("sidebar.recent.shortcuts"), theme: theme)
-                Menu {
-                    Picker("", selection: $model.recentOrder) {
-                        Text(L("sidebar.recent.order.time")).tag(SidebarLayout.RecentOrder.time)
-                        Text(L("sidebar.recent.order.sidebar")).tag(SidebarLayout.RecentOrder.sidebar)
-                    }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
-                } label: {
-                    Image(systemName: "arrow.up.arrow.down")
-                        .uiFont(size: 10, weight: .semibold)
-                        .foregroundStyle(theme.fg3)
-                }
-                .menuStyle(.borderlessButton)
-                .menuIndicator(.hidden)
-                .fixedSize()
-                .help(L("sidebar.recent.order.help"))
-                .padding(.trailing, 8)
-            }
-            .padding(.horizontal, 12)
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 2) {
-                    ForEach(rows) { row in
-                        if let group = model.groups.first(where: { $0.rows.contains { $0.id == row.id } }) {
-                            SingleSessionGroupRow(model: model, group: group, row: row, now: now, theme: theme,
-                                                  reorderable: false, inDock: true)
-                        }
-                    }
-                    if rows.isEmpty {
-                        Text(L("sidebar.recent.empty"))
-                            .uiFont(size: 11.5)
-                            .foregroundStyle(theme.fg3)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                    }
-                }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 8)
-            }
-        }
-        .background(theme.main)
-    }
-}
-
-/// 列表和快捷栏之间的分界（快捷栏的上沿）：一道细线 + 中间的小把手（主题强调色）；上下拖动调整快捷栏占的
-/// 高度（20%–80%，默认 50%；往上拖变高），双击回到一半。
-struct SidebarSplitHandle: View {
-    static let height: CGFloat = 9
-
-    let theme: Theme
-    /// 相对按下时的位移（向下为正）。
-    let onDrag: (CGFloat) -> Void
-    let onEnd: () -> Void
-    let onDoubleClick: () -> Void
-
-    var body: some View {
-        ZStack(alignment: .top) {
-            theme.main
-            theme.line.frame(height: 1)
-            Capsule().fill(theme.accent.opacity(0.75)).frame(width: 30, height: 4).padding(.top, 3)
-            ResizeHandle(vertical: true, onDrag: onDrag, onEnd: { _ in onEnd() }, onDoubleClick: onDoubleClick)
-        }
-        .frame(height: Self.height)
-        .help(L("sidebar.split.help"))
     }
 }
 
@@ -314,39 +210,6 @@ struct PaneSectionTitle: View {
     }
 }
 
-/// 「不活跃 · N」分区标题：整行点击展开 / 收起。
-struct InactiveSectionHeader: View {
-    let count: Int
-    let expanded: Bool
-    let theme: Theme
-    let toggle: () -> Void
-    @State private var hovering = false
-    @Environment(\.uiScale) private var uiScale
-
-    var body: some View {
-        Button(action: toggle) {
-            HStack(spacing: 6) {
-                Image(systemName: "chevron.right")
-                    .uiFont(size: 9, weight: .semibold)
-                    .rotationEffect(.degrees(expanded ? 90 : 0))
-                    .foregroundStyle(theme.fg3)
-                    .frame(width: 12)
-                Text(L("sidebar.inactive", count))
-                    .uiFont(size: 11.5, weight: .semibold)
-                    .foregroundStyle(theme.fg3)
-                Spacer()
-            }
-            .padding(.horizontal, 10)
-            .frame(height: uiScale.metric(26))
-            .background(RoundedRectangle(cornerRadius: 7).fill(hovering ? theme.hover : Color.clear))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-        .help(L("sidebar.inactive.help"))
-    }
-}
-
 /// 只有一个会话的目录：不单独占目录行，直接一行会话（第二行开头带项目名）。目录行上的操作（在此目录新建、
 /// 历史、上下移动）放进右键菜单；拖拽这一行到别的目录行 / 会话行上即移动整个目录。
 struct SingleSessionGroupRow: View {
@@ -355,10 +218,8 @@ struct SingleSessionGroupRow: View {
     let row: SidebarRow
     let now: Date
     let theme: Theme
-    /// 最近活跃里的行不参与目录排序（拖它只用来放进分屏）。
+    /// 「需要你」「处理中」里平铺的行不参与目录排序（拖它只用来放进分屏）。
     var reorderable = true
-    /// 在底部「最近活跃」里：显示 ⌘ 编号，底色是详情区底色。
-    var inDock = false
     @AppStorage(SidebarModelPreference.defaultsKey) private var showModel = true
     @State private var dropTargeted = false
 
@@ -401,10 +262,9 @@ struct SingleSessionGroupRow: View {
                        showAgentLabel: model.showAgentLabel,
                        showModel: showModel,
                        detached: row.session.host.terminalID.map(model.isDetached) ?? false,
-                       shortcut: inDock && model.commandHeld ? model.shortcutNumber(of: row.id) : nil,
+                       shortcut: model.commandHeld ? model.shortcutNumber(of: row.id) : nil,
                        tokens: model.tokenTooltip(for: row),
-                       projectName: projectName,
-                       surface: inDock ? theme.main : nil)
+                       projectName: projectName, compact: true)
     }
 }
 
@@ -434,8 +294,10 @@ struct GroupSectionView: View {
                                        showAgentLabel: showAgentLabel,
                                        showModel: showModel,
                                        detached: row.session.host.terminalID.map(model.isDetached) ?? false,
+                                       shortcut: model.commandHeld ? model.shortcutNumber(of: row.id) : nil,
                                        tokens: model.tokenTooltip(for: row),
-                                       projectName: group.id == SidebarBuilder.terminalsGroupID ? row.groupTitle : nil)
+                                       projectName: group.id == SidebarBuilder.terminalsGroupID ? row.groupTitle : nil,
+                                       compact: true)
                             .onTapGesture { model.activate(row) }
                             .contextMenu {
                                 RowMenu(model: model, row: row)
@@ -453,7 +315,7 @@ struct GroupSectionView: View {
                             .overlay(alignment: .top) { DropMarker(visible: dropTarget == row.id, theme: theme) }
                     }
                 }
-                .padding(.leading, 16)
+                .padding(.leading, 2)
             }
         }
     }
@@ -666,5 +528,36 @@ struct DropMarker: View {
         if visible {
             Capsule().fill(theme.accent).frame(height: 2).padding(.horizontal, 6).allowsHitTesting(false)
         }
+    }
+}
+
+/// 「更早」里的一行：小灰点、标题、项目名（小字）、多久前。
+struct ColdRowView: View {
+    let row: SidebarRow
+    let selected: Bool
+    let now: Date
+    let theme: Theme
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 9) {
+            Circle().fill(theme.fg3.opacity(0.5)).frame(width: 6, height: 6).frame(width: 12)
+            Text(row.displayName).uiFont(size: 12, weight: .medium).foregroundStyle(theme.fg2)
+                .lineLimit(1).truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if row.groupTitle != row.displayName {
+                Text(row.groupTitle).uiFont(size: 10.5).foregroundStyle(theme.fg3)
+                    .lineLimit(1).truncationMode(.tail).frame(maxWidth: 90, alignment: .trailing)
+            }
+            Text(RelativeTime.short(from: row.session.statusChangedAt, now: now))
+                .uiFont(size: 10.5, monospacedDigit: true).foregroundStyle(theme.fg3)
+        }
+        .padding(.leading, 8)
+        .padding(.trailing, 10)
+        .padding(.vertical, 4)
+        .background(RoundedRectangle(cornerRadius: 7).fill(selected ? theme.sel : hovering ? theme.hover : .clear))
+        .contentShape(Rectangle())
+        .onHover { hovering = $0 }
+        .help(row.tooltip)
     }
 }
