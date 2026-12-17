@@ -516,7 +516,19 @@ public struct BotCLI {
 
     /// 家目录提交一次（没有仓库就先建）。没有改动时什么都不做。
     func botCommit(_ home: BotHome, message: String) -> Output {
-        let dir = home.directory
+        commitDirectory(home.directory, message: message)
+    }
+
+    /// 共享知识库（机器人家目录旁边的「知识库」，有 .git 才算）：每次运行后把机器人写进去的改动提交，机器人自己不用碰 git。
+    public var knowledgeBase: URL { root.deletingLastPathComponent().appendingPathComponent("知识库", isDirectory: true) }
+
+    func commitKnowledge(message: String) -> Output? {
+        guard FileManager.default.fileExists(atPath: knowledgeBase.appendingPathComponent(".git").path) else { return nil }
+        return commitDirectory(knowledgeBase, message: message)
+    }
+
+    /// 提交一个目录的全部改动（没有 .git 先建），超过 1MB 的文件不提交。
+    func commitDirectory(_ dir: URL, message: String) -> Output {
         if !FileManager.default.fileExists(atPath: dir.appendingPathComponent(".git").path) {
             let r = shell(["git", "init", "-q"], dir)
             if r.code != 0 { return fail("git init 失败：\(r.output)") }

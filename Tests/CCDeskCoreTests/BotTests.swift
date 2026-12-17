@@ -814,6 +814,17 @@ final class BotRunnerTests: XCTestCase {
         XCTAssertTrue(r.wake(BotRunner.Request(bot: "开发", key: "k", text: "二")).ok)
     }
 
+    func testRunCommitsKnowledgeBase() throws {
+        XCTAssertEqual(cli().bot(["init", "开发"]).code, 0)
+        let kb = base.appendingPathComponent("知识库", isDirectory: true)
+        try FileManager.default.createDirectory(at: kb, withIntermediateDirectories: true)
+        _ = BotCLI.shellDefault(["git", "init", "-q"], kb)
+        try "结论".write(to: kb.appendingPathComponent("某接口.md"), atomically: true, encoding: .utf8)
+        XCTAssertTrue(runner().wake(BotRunner.Request(bot: "开发", key: "item:9", text: "查")).ok)
+        let log = BotCLI.shellDefault(["git", "log", "--format=%s", "-1"], kb).output
+        XCTAssertEqual(log.trimmingCharacters(in: .whitespacesAndNewlines), "开发：item:9", "运行后自动提交知识库")
+    }
+
     func testDeniedCount() {
         let ev: [String: Any] = ["type": "user", "message": ["content": [
             ["type": "tool_result", "content": "This command requires approval"],

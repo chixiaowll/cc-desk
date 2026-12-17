@@ -248,6 +248,7 @@ public struct BotRunner {
             notes += out.split(separator: "\n").map(String.init).filter { $0.hasPrefix("标记") }
         }
         _ = cli.botCommit(home, message: req.key)
+        _ = cli.commitKnowledge(message: "\(home.name)：\(req.key)")
         if let runID {
             try? db.endRun(runID, status: exit == 0 ? "ok" : "failed(\(exit))",
                            summary: (denied > 0 ? "（被拦 \(denied) 次）" : "") + (final.split(separator: "\n").first.map { String($0.prefix(120)) } ?? ""))
