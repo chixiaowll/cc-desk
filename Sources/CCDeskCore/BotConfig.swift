@@ -86,6 +86,9 @@ public struct BotConfig: Equatable, Sendable {
         color ?? Int(name.unicodeScalars.reduce(UInt32(7)) { ($0 &* 31) &+ $1.value } % 6)
     }
 
+    /// 公共放行清单（机器人根目录下 .presets/<名字>.txt，一行一条规则，# 开头是注释），加载时并进 allow。
+    public var presets: [String] = []
+
     /// 家目录以外还能访问的目录（比如代码仓库 ~/Documents/work/code），运行时 --add-dir。
     public var dirs: [String] = []
     /// 明确禁止的规则（优先于 allow）。
@@ -151,6 +154,7 @@ public struct BotConfig: Equatable, Sendable {
         config.mcp = try strings(doc, "mcp")
         if let v = try strings(doc, "skills") { config.skills = v }
         if let v = try strings(doc, "dirs") { config.dirs = v }
+        if let v = try strings(doc, "presets") { config.presets = v }
         if let v = doc["color"] {
             guard let i = v.intValue, (0..<6).contains(i) else { throw Invalid(message: "color 写 0 到 5 的整数") }
             config.color = i
@@ -299,7 +303,16 @@ public struct BotHome: Equatable, Sendable {
     public static func load(_ directory: URL) throws -> BotHome? {
         let url = directory.appendingPathComponent("bot.toml")
         guard let data = FileManager.default.contents(atPath: url.path) else { return nil }
-        let config = try BotConfig.parse(String(decoding: data, as: UTF8.self), folderName: directory.lastPathComponent)
+        var config = try BotConfig.parse(String(decoding: data, as: UTF8.self), folderName: directory.lastPathComponent)
+        for name in config.presets {
+            let file = directory.deletingLastPathComponent().appendingPathComponent(".presets/\(name).txt")
+            guard let text = try? String(contentsOf: file, encoding: .utf8) else {
+                throw BotConfig.Invalid(message: "presets 里的「\(name)」找不到（应在 \(file.path)）")
+            }
+            let rules = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty && !$0.hasPrefix("#") }
+            config.allow += rules.filter { !config.allow.contains($0) }
+        }
         return BotHome(config: config, directory: directory)
     }
 

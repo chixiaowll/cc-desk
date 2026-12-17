@@ -825,6 +825,22 @@ final class BotRunnerTests: XCTestCase {
         XCTAssertEqual(log.trimmingCharacters(in: .whitespacesAndNewlines), "开发：item:9", "运行后自动提交知识库")
     }
 
+    func testPresetsMergeIntoAllow() throws {
+        XCTAssertEqual(cli().bot(["init", "开发"]).code, 0)
+        let presets = root.appendingPathComponent(".presets", isDirectory: true)
+        try FileManager.default.createDirectory(at: presets, withIntermediateDirectories: true)
+        try "# 只读\nmcp__a__list_x\n\nmcp__a__get_y\n".write(to: presets.appendingPathComponent("readonly.txt"), atomically: true, encoding: .utf8)
+        let toml = root.appendingPathComponent("开发/bot.toml")
+        try (try String(contentsOf: toml, encoding: .utf8)).replacingOccurrences(of: "audience = \"local\"", with: "audience = \"local\"\npresets = [\"readonly\"]")
+            .write(to: toml, atomically: true, encoding: .utf8)
+        let home = try XCTUnwrap(try BotHome.named("开发", root: root))
+        XCTAssertTrue(home.config.allow.contains("mcp__a__list_x") && home.config.allow.contains("mcp__a__get_y"))
+        XCTAssertFalse(home.config.allow.contains("# 只读"))
+        XCTAssertEqual(BotHome.all(root: root).broken.count, 0, ".presets 不算机器人")
+        try (try String(contentsOf: toml, encoding: .utf8)).replacingOccurrences(of: "\"readonly\"", with: "\"nope\"").write(to: toml, atomically: true, encoding: .utf8)
+        XCTAssertThrowsError(try BotHome.named("开发", root: root))
+    }
+
     func testDeniedCount() {
         let ev: [String: Any] = ["type": "user", "message": ["content": [
             ["type": "tool_result", "content": "This command requires approval"],
