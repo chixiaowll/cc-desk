@@ -21,6 +21,9 @@ struct SidebarTopBlocks: View {
     }
 
     static let maxShown = 5
+    /// 机器人区最多多高（约 5 行），超出的在框里滚动。
+    static let maxBotsHeight: CGFloat = 238
+    @Environment(\.uiScale) private var uiScale
 
     private var needs: [Need] {
         var out: [Need] = []
@@ -142,14 +145,20 @@ struct SidebarTopBlocks: View {
             }
             .buttonStyle(.plain)
             if !botsCollapsed {
-            VStack(alignment: .leading, spacing: 1) {
-                ForEach(bots.bots) { s in
-                    Button { bots.showWindow(select: s.id) } label: { botRow(s) }
-                        .buttonStyle(.plain)
-                        .help(L("bots.strip.help"))
+            // 最多放下 5 个的高度，再多的在框里滚动：机器人多了也不把下面的会话挤下去
+            ScrollView {
+                VStack(alignment: .leading, spacing: 1) {
+                    ForEach(bots.bots) { s in
+                        Button { bots.showWindow(select: s.id) } label: { botRow(s) }
+                            .buttonStyle(.plain)
+                            .help(L("bots.strip.help"))
+                    }
                 }
+                .padding(.vertical, 4)
             }
-            .padding(.vertical, 4)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(maxHeight: Self.maxBotsHeight * uiScale.factor)
+            .fixedSize(horizontal: false, vertical: true)
             .background(RoundedRectangle(cornerRadius: 10).fill(theme.chip.opacity(0.45)))
             }
         }
