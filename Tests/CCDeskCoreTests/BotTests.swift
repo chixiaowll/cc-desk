@@ -814,6 +814,16 @@ final class BotRunnerTests: XCTestCase {
         XCTAssertTrue(r.wake(BotRunner.Request(bot: "开发", key: "k", text: "二")).ok)
     }
 
+    func testDeniedCount() {
+        let ev: [String: Any] = ["type": "user", "message": ["content": [
+            ["type": "tool_result", "content": "This command requires approval"],
+            ["type": "tool_result", "content": [["type": "text", "text": "ok"]]],
+            ["type": "tool_result", "content": [["type": "text", "text": "Claude requested permissions to use Bash, but you haven't granted it yet."]]],
+        ]]]
+        XCTAssertEqual(BotRunner.deniedCount(ev), 2)
+        XCTAssertEqual(BotRunner.deniedCount(["type": "assistant"]), 0)
+    }
+
     func testProjectDirName() {
         XCTAssertEqual(BotRunner.projectDirName("/Users/a/Documents/CC Desk/机器人/值班助手"), "-Users-a-Documents-CC-Desk---------")
     }

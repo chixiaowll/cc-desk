@@ -206,14 +206,16 @@ public struct BotRunner {
         var final = ""
         var exit: Int32 = 0
         var sawMissing = false
+        var denied = 0
         func runOnce(resume: String?) {
-            session = nil; final = ""; sawMissing = false
+            session = nil; final = ""; sawMissing = false; denied = 0
             let run = Self.spawn(claude, args(resume: resume), cwd: home.directory, env: env,
                                  timeout: TimeInterval(home.config.maxMinutes * 60), log: logURL) { line in
                 if req.stream { emit(line) }
                 if let data = line.data(using: .utf8), let ev = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
                     if session == nil, let sid = ev["session_id"] as? String { session = sid }
                     if ev["type"] as? String == "result" { final = ev["result"] as? String ?? "" }
+                    denied += Self.deniedCount(ev)
                 }
             }
             exit = run.status
@@ -248,10 +250,21 @@ public struct BotRunner {
         _ = cli.botCommit(home, message: req.key)
         if let runID {
             try? db.endRun(runID, status: exit == 0 ? "ok" : "failed(\(exit))",
-                           summary: final.split(separator: "\n").first.map { String($0.prefix(120)) })
+                           summary: (denied > 0 ? "（被拦 \(denied) 次）" : "") + (final.split(separator: "\n").first.map { String($0.prefix(120)) } ?? ""))
         }
         return Result(ok: exit == 0, exitCode: exit, session: session, final: final, run: runID, mode: mode.mode.rawValue,
                       error: exit == 0 ? nil : "claude 退出码 \(exit)", notes: notes)
+    }
+
+    /// 一行 stream-json 里有几个工具调用被权限拦下（结果里是「要批准」「没授权」）。机器人被拦得多，说明权限要放宽。
+    static func deniedCount(_ ev: [String: Any]) -> Int {
+        guard ev["type"] as? String == "user", let message = ev["message"] as? [String: Any],
+              let content = message["content"] as? [[String: Any]] else { return 0 }
+        return content.filter { c in
+            guard c["type"] as? String == "tool_result" else { return false }
+            let text = (c["content"] as? String) ?? ((c["content"] as? [[String: Any]])?.compactMap { $0["text"] as? String }.joined() ?? "")
+            return text.contains("requires approval") || text.contains("haven't granted") || text.contains("Permission to use")
+        }.count
     }
 
     /// 起一个进程，逐行读 stdout（交给 onLine，同时写进 log），stderr 收集起来；超时结束它。
