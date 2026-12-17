@@ -83,15 +83,19 @@ struct InboxView: View {
                 Text(L("inbox.search.count", inbox.searchResults.count)).uiFont(size: 11.5).foregroundStyle(theme.fg3)
             } else {
                 HStack(spacing: 6) {
-                  HStack(spacing: 2) {
-                    tab(.attention, L("inbox.filter.attention.name"), count: inbox.attentionCount + waitingRows.count, theme)
-                    tab(.todo, L("inbox.filter.todo"), count: inbox.todoCount, theme)
-                    tab(.replied, L("inbox.filter.replied"), theme)
-                    tab(.ai, L("inbox.filter.ai"), theme)
-                    tab(.all, L("inbox.filter.all"), theme)
+                  // 标签页多了宽度不够时在这一排里横着滚，不把整个窗口撑宽（12-17 加了「AI」后左右被截过）
+                  ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 2) {
+                      tab(.attention, L("inbox.filter.attention.name"), count: inbox.attentionCount + waitingRows.count, theme)
+                      tab(.todo, L("inbox.filter.todo"), count: inbox.todoCount, theme)
+                      tab(.replied, L("inbox.filter.replied"), theme)
+                      tab(.ai, L("inbox.filter.ai"), theme).help(L("inbox.filter.ai.help"))
+                      tab(.all, L("inbox.filter.all"), theme)
+                    }
+                    .padding(3)
                   }
-                  .padding(3)
                   .background(RoundedRectangle(cornerRadius: 10).fill(theme.chip))
+                  .layoutPriority(1)
                     Spacer(minLength: 0)
                     if inbox.origins.count > 1 {
                         Menu {
