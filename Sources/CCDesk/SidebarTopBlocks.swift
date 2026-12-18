@@ -152,6 +152,12 @@ struct SidebarTopBlocks: View {
                         Button { bots.showWindow(select: s.id) } label: { botRow(s) }
                             .buttonStyle(.plain)
                             .help(L("bots.strip.help"))
+                        // 正在跑的对话列在下面，点进去实时看它在干什么，跑完接着聊
+                        ForEach(s.active) { a in
+                            Button { bots.watch(s.home, a) } label: { activeRow(a) }
+                                .buttonStyle(.plain)
+                                .help(L("sidebar.bots.active.help"))
+                        }
                     }
                 }
                 .padding(.vertical, 4)
@@ -197,6 +203,19 @@ struct SidebarTopBlocks: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
+        .contentShape(Rectangle())
+    }
+
+    private func activeRow(_ a: BotsModel.Active) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(theme.dot).frame(width: 5, height: 5)
+            Text(bots.activeLabel(a)).uiFont(size: 11).foregroundStyle(theme.fg2).lineLimit(1).truncationMode(.tail)
+            Spacer(minLength: 4)
+            Text(RelativeTime.short(from: a.startedAt, now: Date())).uiFont(size: 10).foregroundStyle(theme.fg3)
+        }
+        .padding(.leading, 45)
+        .padding(.trailing, 10)
+        .padding(.vertical, 2)
         .contentShape(Rectangle())
     }
 

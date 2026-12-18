@@ -420,6 +420,23 @@ final class InboxModel: ObservableObject {
         // 有「助理」机器人时一律先交给它（后台叫醒，同一条接着同一个会话）：它是总调度，要查的派「查问题」，要改代码的派「开发」，
         // 简单的自己做。你自己 @自己交代的事（.command）也一样，只是不用请示、你点了名的交给点名的那个（12-18 主人定）。
         // 没有助理时照旧开交互式会话。
+        // 你自己 @自己交代时点了本地机器人的名字（「鲁班做一下…」）：直接交给它，它自己在 thread 里回你，
+        // 后续 thread 里的话也直接给它，不经过助理。没点名的才交给助理调度。12-18 主人定。
+        if request == .command, let bot = BotNaming.named(in: item.title + "\n" + item.body) {
+            let prompt = L("inbox.ai.bot.command") + "\n\n"
+                + Inbox.aiPrompt(request, for: item, cli: CLICommand.binDirectory.appendingPathComponent("ccdesk").path)
+                + (extra.map { "\n" + L("inbox.ai.extra", $0) } ?? "")
+            var owned = item
+            owned.taskID = "bot:" + bot
+            _ = try? db.save(owned)
+            autoRequested.remove(item.id)
+            handedOff[item.id] = Date()
+            awaiting[item.id] = true
+            addMessage(InboxMessage(itemID: item.id, role: .you, text: L("inbox.ai.asked.bot", bot)))
+            wakeAssistant(owned, text: prompt, bot: bot)
+            AssistantDiag.log("inbox: handed command \(item.id) to bot \(bot)")
+            return
+        }
         if Self.assistantHome() != nil {
             let prompt = L("inbox.ai.assistant.head") + (request == .command ? "\n" + L("inbox.ai.assistant.command") : "")
                 + (triage ? "\n" + (request == .autoReply ? L("inbox.ai.assistant.triage.auto", item.id) : L("inbox.ai.assistant.triage.draft", item.id)) : "") + "\n\n"

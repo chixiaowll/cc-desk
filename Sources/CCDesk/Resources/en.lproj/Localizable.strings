@@ -1134,3 +1134,6 @@
 "bots.collapsed.running" = "%d running";
 "bots.collapsed.needsYou" = "%d need you";
 "inbox.filter.ai.help" = "Messages the assistant handled: replied, could reply, no reply needed, needs you";
+"sidebar.bots.active.help" = "Running: open to watch each step live, then continue the conversation when it finishes";
+"inbox.ai.bot.command" = "The owner @-mentioned their own name in Slack and named you directly for this, bypassing the assistant; no approval needed, follow your SOUL.md. Where step 2 below says CLAUDE.md in the current folder, read your SOUL.md and your own workflow and red lines (e.g. dev stops at staging verification and asks the owner in the thread before pushing master or releasing). You handle the conversation in the owner's thread yourself to the end (the SOUL.md rule that replies go through the assistant does not apply here), starting each message with 🤖 and your name. You may open items for other bots for parts outside your role.";
+"inbox.ai.asked.bot" = "Handed from Slack to “%@” by name";

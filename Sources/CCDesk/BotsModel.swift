@@ -16,7 +16,19 @@ final class BotsModel: ObservableObject {
         var modeWhy: String = ""
         /// 停了的常驻任务（侧栏标出来）。
         var residentDown: [String] = []
+        /// 正在跑的对话（侧栏列在机器人下面，点进去看过程）。
+        var active: [Active] = []
         var id: String { home.name }
+    }
+
+    struct Active: Equatable, Identifiable {
+        var runID: Int64
+        var key: String
+        /// 单子的标题（item:N 时）；收件箱的在界面上按条目标题显示。
+        var itemTitle: String?
+        var pid: Int32
+        var startedAt: Date
+        var id: Int64 { runID }
     }
 
     @Published private(set) var bots: [Summary] = []
@@ -94,10 +106,16 @@ final class BotsModel: ObservableObject {
                 let down = home.config.services.contains(where: \.isResident)
                     ? self.serviceManager.status(home).filter { st in st.pid == nil && home.config.services.first { $0.name == st.service }?.isResident == true }.map(\.service)
                     : []
+                let recent = db.runs(bot: home.name, limit: 10)
+                let active = recent.compactMap { r -> Active? in
+                    guard r.endedAt == nil, let pid = r.pid, kill(pid, 0) == 0 else { return nil }
+                    let title = r.conversation.hasPrefix("item:") ? Int64(r.conversation.dropFirst(5)).flatMap { db.item($0)?.title } : nil
+                    return Active(runID: r.id, key: r.conversation, itemTitle: title, pid: pid, startedAt: r.startedAt)
+                }
                 summaries.append(Summary(home: home, open: open.filter { $0.status == .open }.count,
                                          waiting: open.filter { $0.status == .waiting }.count, needsYou: needs.count,
-                                         lastRun: db.runs(bot: home.name, limit: 1).first, mode: mode.mode, modeWhy: mode.why,
-                                         residentDown: down))
+                                         lastRun: recent.first, mode: mode.mode, modeWhy: mode.why,
+                                         residentDown: down, active: active))
             }
             waitingYou.sort { $0.updatedAt < $1.updatedAt }
             var items: [BotItem] = []
@@ -252,6 +270,27 @@ final class BotsModel: ObservableObject {
         let command = ClaudeAdapter().launchCommand() + " --resume " + sid
         _ = model.newSession(cwd: home.directory.path, kind: .claude, command: command, select: true)
         if let reveal = model.revealMainWindow { reveal() } else { NSApp.activate(ignoringOtherApps: true); model.openMainWindow?() }
+    }
+
+    /// 侧栏点开一个正在跑的对话：在 CC Desk 里开一个终端，实时显示它每一步，跑完接上那个会话（见 BotWatch）。
+    func watch(_ home: BotHome, _ a: Active) {
+        guard let model else { return }
+        let bin = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".cc-desk/bin", isDirectory: true)
+        guard let script = try? BotWatch.install(binDirectory: bin) else { return }
+        let command = BotWatch.command(script: script, log: BotWatch.log(home: home.directory, runID: a.runID), pid: a.pid,
+                                       home: home.directory, launch: ClaudeAdapter().launchCommand())
+        _ = model.newSession(cwd: home.directory.path, kind: .claude, command: command, select: true)
+        if let reveal = model.revealMainWindow { reveal() } else { NSApp.activate(ignoringOtherApps: true); model.openMainWindow?() }
+    }
+
+    /// 侧栏里正在跑的对话的名字：单子用标题，收件箱用那条消息的标题，Slack 线程、其他按对话键说成人话。
+    func activeLabel(_ a: Active) -> String {
+        if let t = a.itemTitle { return "#\(a.key.dropFirst(5)) " + t }
+        if a.key.hasPrefix("inbox:") {
+            let id = String(a.key.dropFirst(6))
+            if let item = model?.inbox.items.first(where: { $0.id == id }) { return item.title }
+        }
+        return conversationLabel(a.key)
     }
 
     /// 对话键说成人话：item:4 →「#4 标题」、slack:频道:线程 →「Slack 线程」、inbox:… →「收件箱：…」。
