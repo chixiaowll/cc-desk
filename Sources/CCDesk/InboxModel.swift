@@ -352,7 +352,7 @@ final class InboxModel: ObservableObject {
         if let sender = item.sender { args += ["--from-name", sender] }
         let cli = CLICommand.binDirectory.appendingPathComponent("ccdesk").path
         let id = item.id
-        // 开始时不点 👀（12-18 主人：先去掉），做完（回了 / 不用回）才点 ✅。
+        // 不点表情（12-18 主人：开始的 👀、做完的 ✅ 都去掉）。
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result = ProcessRunner.capture(cli, args, environment: nil, cwd: nil, timeout: 2 * 3600, maxOutputBytes: 400_000)
             var final = "", failed = true
@@ -374,9 +374,9 @@ final class InboxModel: ObservableObject {
                 let quiet = self.autoTriaged.remove(id) != nil
                 self.agentReplied(id, text: String(final.suffix(6000)), failed: failed, quiet: quiet)
                 // 自动分类的：判断完只在需要你（拟了稿 / 要你定）时提醒；直接回了的告诉一声；不用回的不打扰
-                // 处理完（回了 / 不用回）点 ✅；顺手去掉以前点过的 👀
+                // 不在别人的消息上点表情（12-18 主人：👀、✅ 都去掉，看起来像你本人点的）；只顺手去掉以前点过的 👀
                 if let latest = self.db?.item(id), [.replied, .done, .skipped].contains(latest.status) {
-                    Self.react(latest, remove: "eyes", add: "white_check_mark")
+                    Self.react(latest, remove: "eyes")
                 }
                 if quiet, let latest = self.db?.item(id) {
                     if failed || latest.status == .needsYou || latest.status == .draft { self.remind(latest, force: true) }

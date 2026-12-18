@@ -60,7 +60,7 @@ extension SlackListener {
         UserDefaults.standard.set(threads, forKey: SlackListen.commandThreadsKey)
         inbox.askAI(item, .command)
         AssistantDiag.log("slack command: started for \(item.id)")
-        // 开始时不点 👀（12-18 主人：先去掉）；做完由收件箱点 ✅。
+        // 不点表情（12-18 主人：👀、✅ 都去掉）。
     }
 
     /// 你在交代事情的那个 thread 里接着说的话：转给做这件事的会话（休眠了会先接上），它在 thread 里回你。
