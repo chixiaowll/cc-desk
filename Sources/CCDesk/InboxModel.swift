@@ -417,9 +417,10 @@ final class InboxModel: ObservableObject {
     /// 并把会话记在条目上——之后的「批准并回复」「和它对话」「转到会话」都走这个会话。
     func askAI(_ item: InboxItem, _ request: Inbox.AIRequest, extra: String? = nil, triage: Bool = false) {
         guard let model, let db else { return }
-        // 别人发来的消息：有「助理」机器人时交给它（后台叫醒，同一条接着同一个会话；要查的派「查问题」，要改代码的派「开发」）。
-        // 你自己 @自己交代的事（.command）照旧开交互式会话：用你的完整权限、能停下来等你批准、随时进去看（12-17 主人定）。
-        if request != .command, Self.assistantHome() != nil {
+        // 有「助理」机器人时一律先交给它（后台叫醒，同一条接着同一个会话）：它是总调度，要查的派「查问题」，要改代码的派「开发」，
+        // 简单的自己做。你自己 @自己交代的事（.command）也一样，只是不用请示、你点了名的交给点名的那个（12-18 主人定）。
+        // 没有助理时照旧开交互式会话。
+        if Self.assistantHome() != nil {
             let prompt = L("inbox.ai.assistant.head") + (request == .command ? "\n" + L("inbox.ai.assistant.command") : "")
                 + (triage ? "\n" + (request == .autoReply ? L("inbox.ai.assistant.triage.auto", item.id) : L("inbox.ai.assistant.triage.draft", item.id)) : "") + "\n\n"
                 + Inbox.aiPrompt(request, for: item, cli: CLICommand.binDirectory.appendingPathComponent("ccdesk").path)
@@ -435,23 +436,6 @@ final class InboxModel: ObservableObject {
                                         : request == .command ? L("inbox.ai.asked.command") : L("inbox.ai.asked.auto")))
             wakeAssistant(owned, text: prompt)
             AssistantDiag.log("inbox: asked assistant bot to \(request) \(item.id)")
-            return
-        }
-        // 你自己 @自己交代的事：点了本地机器人的名字（「鲁班做一下…」）就交给它，同一条接着同一个会话；
-        // 没点名的照旧开交互式会话（全部能力、能停下来等你批准）。12-18 主人定。
-        if request == .command, let bot = BotNaming.named(in: item.title + "\n" + item.body) {
-            let prompt = L("inbox.ai.bot.command") + "\n\n"
-                + Inbox.aiPrompt(request, for: item, cli: CLICommand.binDirectory.appendingPathComponent("ccdesk").path)
-                + (extra.map { "\n" + L("inbox.ai.extra", $0) } ?? "")
-            var owned = item
-            owned.taskID = "bot:" + bot
-            _ = try? db.save(owned)
-            autoRequested.remove(item.id)
-            handedOff[item.id] = Date()
-            awaiting[item.id] = true
-            addMessage(InboxMessage(itemID: item.id, role: .you, text: L("inbox.ai.asked.bot", bot)))
-            wakeAssistant(owned, text: prompt, bot: bot)
-            AssistantDiag.log("inbox: handed command \(item.id) to bot \(bot)")
             return
         }
         let directory = request == .command ? Inbox.commandDirectory() : Inbox.aiDirectory()
