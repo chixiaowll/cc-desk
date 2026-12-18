@@ -120,6 +120,7 @@ private struct BotHomeColumn: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     .fixedSize()
+                    Button(L("bots.chat.new")) { bots.newChat(s.home) }
                     Button(L("bots.openFolder")) { bots.openFolder(s.home) }
                 }
                 .padding(.horizontal, 16)

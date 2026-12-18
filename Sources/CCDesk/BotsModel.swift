@@ -272,6 +272,13 @@ final class BotsModel: ObservableObject {
         if let reveal = model.revealMainWindow { reveal() } else { NSApp.activate(ignoringOtherApps: true); model.openMainWindow?() }
     }
 
+    /// 和这个机器人开一个新对话（交互式，在 CC Desk 里）：带它的身份、记忆、权限，你当面交代、随时插话。
+    func newChat(_ home: BotHome) {
+        guard let model, let command = try? BotChat.command(home: home, launch: ClaudeAdapter().launchCommand()) else { return }
+        _ = model.newSession(cwd: home.directory.path, kind: .claude, command: command, select: true)
+        if let reveal = model.revealMainWindow { reveal() } else { NSApp.activate(ignoringOtherApps: true); model.openMainWindow?() }
+    }
+
     /// 侧栏点开一个正在跑的对话：在 CC Desk 里开一个终端，实时显示它每一步，跑完接上那个会话（见 BotWatch）。
     func watch(_ home: BotHome, _ a: Active) {
         guard let model else { return }

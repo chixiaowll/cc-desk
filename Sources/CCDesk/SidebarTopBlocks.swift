@@ -126,6 +126,7 @@ struct SidebarTopBlocks: View {
 
     /// 「机器人」一块可以收起（点标题）：收起后标题行上写几个在跑、几个等你。
     @AppStorage("sidebarBotsCollapsed") private var botsCollapsed = false
+    @State private var hoveredBot: String?
 
     private var botsSummary: String? {
         let running = bots.bots.filter { $0.lastRun.map { $0.endedAt == nil } ?? false }.count
@@ -152,6 +153,10 @@ struct SidebarTopBlocks: View {
                         Button { bots.showWindow(select: s.id) } label: { botRow(s) }
                             .buttonStyle(.plain)
                             .help(L("bots.strip.help"))
+                            .contextMenu {
+                                Button(L("bots.chat.new")) { bots.newChat(s.home) }
+                                Button(L("bots.chat.window")) { bots.showWindow(select: s.id) }
+                            }
                         // 正在跑的对话列在下面，点进去实时看它在干什么，跑完接着聊
                         ForEach(s.active) { a in
                             Button { bots.watch(s.home, a) } label: { activeRow(a) }
@@ -197,9 +202,18 @@ struct SidebarTopBlocks: View {
                     .foregroundStyle(s.needsYou > 0 || !s.residentDown.isEmpty ? theme.pillWaitFg : theme.fg3).lineLimit(1)
             }
             Spacer(minLength: 4)
-            if let run = s.lastRun {
+            if hoveredBot == s.id {
+                Button { bots.newChat(s.home) } label: {
+                    Image(systemName: "plus.bubble").uiFont(size: 12).foregroundStyle(theme.fg2)
+                }
+                .buttonStyle(.plain)
+                .help(L("bots.chat.new.help"))
+            } else if let run = s.lastRun {
                 Text(RelativeTime.short(from: run.startedAt, now: Date())).uiFont(size: 10.5).foregroundStyle(theme.fg3)
             }
+        }
+        .onHover { inside in
+            if inside { hoveredBot = s.id } else if hoveredBot == s.id { hoveredBot = nil }
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 5)
