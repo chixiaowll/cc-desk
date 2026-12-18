@@ -352,7 +352,7 @@ final class InboxModel: ObservableObject {
         if let sender = item.sender { args += ["--from-name", sender] }
         let cli = CLICommand.binDirectory.appendingPathComponent("ccdesk").path
         let id = item.id
-        Self.react(item, add: "eyes")  // 在对方那条消息上点 👀：看到了、在处理
+        // 开始时不点 👀（12-18 主人：先去掉），做完（回了 / 不用回）才点 ✅。
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let result = ProcessRunner.capture(cli, args, environment: nil, cwd: nil, timeout: 2 * 3600, maxOutputBytes: 400_000)
             var final = "", failed = true
@@ -374,7 +374,7 @@ final class InboxModel: ObservableObject {
                 let quiet = self.autoTriaged.remove(id) != nil
                 self.agentReplied(id, text: String(final.suffix(6000)), failed: failed, quiet: quiet)
                 // 自动分类的：判断完只在需要你（拟了稿 / 要你定）时提醒；直接回了的告诉一声；不用回的不打扰
-                // 处理完（回了 / 不用回）：👀 换成 ✅；还要你处理的保持 👀
+                // 处理完（回了 / 不用回）点 ✅；顺手去掉以前点过的 👀
                 if let latest = self.db?.item(id), [.replied, .done, .skipped].contains(latest.status) {
                     Self.react(latest, remove: "eyes", add: "white_check_mark")
                 }

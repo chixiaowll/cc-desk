@@ -60,11 +60,7 @@ extension SlackListener {
         UserDefaults.standard.set(threads, forKey: SlackListen.commandThreadsKey)
         inbox.askAI(item, .command)
         AssistantDiag.log("slack command: started for \(item.id)")
-        guard let tool = SlackListen.executable() else { return }
-        DispatchQueue.global(qos: .utility).async {
-            _ = ProcessRunner.capture(tool, ["message", "react", "add", message.channel, message.ts, "eyes"],
-                                      environment: nil, cwd: nil, timeout: 30, maxOutputBytes: 20_000)
-        }
+        // 开始时不点 👀（12-18 主人：先去掉）；做完由收件箱点 ✅。
     }
 
     /// 你在交代事情的那个 thread 里接着说的话：转给做这件事的会话（休眠了会先接上），它在 thread 里回你。
@@ -83,12 +79,6 @@ extension SlackListener {
         guard !words.isEmpty else { return true }
         inbox.respond(item, .followUp(words))
         AssistantDiag.log("slack command: follow-up for \(id)")
-        if let tool = SlackListen.executable() {
-            DispatchQueue.global(qos: .utility).async {
-                _ = ProcessRunner.capture(tool, ["message", "react", "add", message.channel, message.ts, "eyes"],
-                                          environment: nil, cwd: nil, timeout: 30, maxOutputBytes: 20_000)
-            }
-        }
         return true
     }
 
