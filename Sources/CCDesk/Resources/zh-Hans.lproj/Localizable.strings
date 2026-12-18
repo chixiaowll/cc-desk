@@ -1134,3 +1134,5 @@
 "bots.collapsed.running" = "%d 个在跑";
 "bots.collapsed.needsYou" = "%d 件等你";
 "inbox.filter.ai.help" = "萧何（助理）处理过的消息：已代回、可直接回、不用回、需要你";
+"inbox.ai.bot.command" = "这条是主人在 Slack 里 @自己、点名交给你的事，不用再请示，按你的 SOUL.md 做。下面第 2 步说的「当前目录 CLAUDE.md」对你就是你的 SOUL.md 和你的流程、红线（比如开发做到 staging 验证为止，推 master、上线前照样在 thread 里问主人）。超出你职责的部分可以开单交给别的机器人，但这件事由你在 thread 里负责到底。";
+"inbox.ai.asked.bot" = "从 Slack 点名交给「%@」";

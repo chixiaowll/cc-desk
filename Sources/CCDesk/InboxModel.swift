@@ -225,7 +225,7 @@ final class InboxModel: ObservableObject {
     /// 写入它的会话还在（或是后台任务写的）：可以把回复 / 指示交给它。
     func canRespond(_ item: InboxItem) -> Bool {
         assumeRespondable || terminal(for: item) != nil || model?.scheduler.canHandOff(item) == true
-            || (item.taskID == Self.assistantTag && Self.assistantHome() != nil)  // 在助理手里：批准 / 插话叫醒它
+            || Self.botHandling(item) != nil  // 在机器人手里（助理 / 开发）：批准 / 插话叫醒它
     }
 
     /// 截图检查界面时（`--inbox-snapshot`）当作会话都还在。
@@ -246,9 +246,9 @@ final class InboxModel: ObservableObject {
     /// 后台任务写的接着那个会话再跑一次，它的回答回到这一条的对话里。你说的也记进对话。
     func respond(_ item: InboxItem, _ response: Inbox.Response) {
         let text = Inbox.message(response, for: item)
-        if item.taskID == Self.assistantTag {
+        if let bot = Self.botHandling(item) {
             awaiting[item.id] = true
-            wakeAssistant(item, text: text)
+            wakeAssistant(item, text: text, bot: bot)
         } else if let terminal = terminal(for: item) {
             // 那个会话休眠 / 已结束了（终端里只剩 shell）：先接上，等它起来再把话发进去。
             if let model, let row = model.row(forTerminal: terminal.id), row.session.status == .ended {
@@ -272,7 +272,7 @@ final class InboxModel: ObservableObject {
     }
 
     /// 这一条交给过的会话还在（开着，或休眠了能接上），或者在助理手里：新消息可以直接交给它。
-    func hasSession(_ item: InboxItem) -> Bool { terminal(for: item) != nil || item.taskID == Self.assistantTag }
+    func hasSession(_ item: InboxItem) -> Bool { terminal(for: item) != nil || Self.botHandling(item) != nil }
 
     // MARK: 助理（机器人）
 
@@ -320,12 +320,21 @@ final class InboxModel: ObservableObject {
     /// 条目在助理手里（taskID 上的标记）。
     static let assistantTag = "bot:助理"
 
-    static func assistantHome() -> BotHome? { (try? BotHome.named(assistantName, root: BotPaths.root())) ?? nil }
+    static func assistantHome() -> BotHome? { botHome(assistantName) }
+
+    static func botHome(_ name: String) -> BotHome? { (try? BotHome.named(name, root: BotPaths.root())) ?? nil }
+
+    /// 条目在哪个机器人手里（taskID 是 `bot:<名字>`，且这个机器人还在）。
+    static func botHandling(_ item: InboxItem) -> String? {
+        guard let tag = item.taskID, tag.hasPrefix("bot:") else { return nil }
+        let name = String(tag.dropFirst(4))
+        return botHome(name) != nil ? name : nil
+    }
 
     /// 后台叫醒助理：对话键 inbox:<条目 id>（同一线程 / 同一个人的消息是同一条，接着同一个会话）。
     /// 它跑完的结论回到这一条的对话里。回复是它用 slackeye / ccdesk inbox 发的，所以带 --replies-via-tool。
-    private func wakeAssistant(_ item: InboxItem, text: String) {
-        guard let home = Self.assistantHome() else {
+    private func wakeAssistant(_ item: InboxItem, text: String, bot: String = InboxModel.assistantName) {
+        guard let home = Self.botHome(bot) else {
             agentReplied(item.id, text: L("inbox.ai.assistant.missing"), failed: true)
             return
         }
@@ -337,7 +346,7 @@ final class InboxModel: ObservableObject {
             agentReplied(item.id, text: "\(error)", failed: true)
             return
         }
-        var args = ["bot", "wake", Self.assistantName, "--key", "inbox:" + item.id, "--source", (item.platform ?? "inbox").lowercased(),
+        var args = ["bot", "wake", bot, "--key", "inbox:" + item.id, "--source", (item.platform ?? "inbox").lowercased(),
                     "--text-file", file.path, "--replies-via-tool"]
         if let link = item.link { args += ["--source-url", link] }
         if let sender = item.sender { args += ["--from-name", sender] }
@@ -426,6 +435,23 @@ final class InboxModel: ObservableObject {
                                         : request == .command ? L("inbox.ai.asked.command") : L("inbox.ai.asked.auto")))
             wakeAssistant(owned, text: prompt)
             AssistantDiag.log("inbox: asked assistant bot to \(request) \(item.id)")
+            return
+        }
+        // 你自己 @自己交代的事：点了本地机器人的名字（「鲁班做一下…」）就交给它，同一条接着同一个会话；
+        // 没点名的照旧开交互式会话（全部能力、能停下来等你批准）。12-18 主人定。
+        if request == .command, let bot = BotNaming.named(in: item.title + "\n" + item.body) {
+            let prompt = L("inbox.ai.bot.command") + "\n\n"
+                + Inbox.aiPrompt(request, for: item, cli: CLICommand.binDirectory.appendingPathComponent("ccdesk").path)
+                + (extra.map { "\n" + L("inbox.ai.extra", $0) } ?? "")
+            var owned = item
+            owned.taskID = "bot:" + bot
+            _ = try? db.save(owned)
+            autoRequested.remove(item.id)
+            handedOff[item.id] = Date()
+            awaiting[item.id] = true
+            addMessage(InboxMessage(itemID: item.id, role: .you, text: L("inbox.ai.asked.bot", bot)))
+            wakeAssistant(owned, text: prompt, bot: bot)
+            AssistantDiag.log("inbox: handed command \(item.id) to bot \(bot)")
             return
         }
         let directory = request == .command ? Inbox.commandDirectory() : Inbox.aiDirectory()
