@@ -410,6 +410,8 @@ public enum SidebarLayout {
     }
 
     public static func section(of row: SidebarRow) -> Section {
+        // 有未读的先留在醒着的区域：休眠区默认收起，放进去底部计数有「1 未读」却找不到是哪条。看过再进休眠。
+        if row.showsUnread { return .awake }
         if case .missing = row.session.host { return .asleep }
         return row.session.status == .ended ? .asleep : .awake
     }

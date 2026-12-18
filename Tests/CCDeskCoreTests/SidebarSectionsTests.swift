@@ -21,6 +21,9 @@ final class SidebarSectionsTests: XCTestCase {
         XCTAssertEqual(SidebarLayout.section(of: row("f", .ended, asleep: true)), .asleep)
         XCTAssertEqual(SidebarLayout.section(of: row("g", .ended)), .asleep)
         XCTAssertEqual(SidebarLayout.section(of: row("h", .idle, host: .missing(terminalID: UUID()))), .asleep)
+        // 结束了但还没看的：留在醒着的区域，不藏进收起的休眠区
+        XCTAssertEqual(SidebarLayout.section(of: row("i", .ended, unread: true)), .awake)
+        XCTAssertEqual(SidebarLayout.section(of: row("j", .idle, unread: true, host: .missing(terminalID: UUID()))), .awake)
     }
 
     func testAwakeSessionsKeepTheirOrderWhateverTheirStatus() {
