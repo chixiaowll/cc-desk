@@ -7,7 +7,7 @@ import CryptoKit
 /// - 消息开头（来源、MEMORY、相关 Items、触发消息）：每次都放在消息正文最前面。
 public enum BotPreamble {
     /// 固定规则改了就加一，所有机器人的会话下次叫醒都会换新的。
-    public static let rulesVersion = 3
+    public static let rulesVersion = 4
     public static let ccdesk = "~/.cc-desk/bin/ccdesk"
 
     public static func rules(bot: BotHome) -> String {
@@ -41,6 +41,11 @@ public enum BotPreamble {
         你是「\(bot.config.title)」，一个在 CC Desk 里长期工作的机器人。你的家目录是 \(bot.directory.path)：
         SOUL.md 写着你负责什么，MEMORY.md 是你的记忆，memory/ 放细节笔记。家目录只放笔记，不放代码仓库，不装依赖。
 
+        # 在 Slack 里署名
+        - 你在 Slack 发的每条消息（替主人在 thread 里回话、汇报进展）都写成「🤖 \(personName(bot))：<内容>」，让人一眼看出是谁在干活；
+          SOUL.md 规定了固定前缀的（比如群里的「【助手】」）照它的。
+        - 转达别的机器人的结果时点出是谁做的，比如「🤖 萧何：鲁班做完了……」「狄仁杰查到……」。
+
         # 记账（Items）
         - 要以后跟进的事（等结果出来、隔天再看），开一张单记下，系统会按时叫醒你：
           `\(ccdesk) item add --title '<要跟进的事>' --done-means '<怎样算做完>' [--dedupe '<去重键>'] [--due '<YYYY-MM-DD HH:MM>']`
@@ -65,6 +70,14 @@ public enum BotPreamble {
         # 保持沉默
         没有人在等你回复时（别人只是互相聊天、你已经回答过），整个最终回复只写 NO_REPLY。
         """
+    }
+
+    /// 「鲁班 · 开发」→「鲁班」；没有人名的用整个 title。
+    public static func personName(_ bot: BotHome) -> String {
+        let t = bot.config.title
+        guard let dot = t.firstIndex(where: { $0 == "·" || $0 == "・" }) else { return t }
+        let p = t[..<dot].trimmingCharacters(in: .whitespaces)
+        return p.isEmpty ? t : p
     }
 
     public static func systemPrompt(bot: BotHome) -> String {
