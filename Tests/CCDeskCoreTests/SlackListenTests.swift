@@ -170,7 +170,12 @@ final class SlackListenTests: XCTestCase {
         let all = [threadRoot, threadReply, otherThread]
         XCTAssertEqual(SlackListen.homeItem(for: msg("C1", ts: "99.0", thread: "10.0", dm: false), among: all, now: now)?.id,
                        "slack:C1:10.0", "同一线程：不管多久、处理没有，回到有会话的那条")
-        XCTAssertNil(SlackListen.homeItem(for: msg("C1", ts: "99.0", dm: false), among: all, now: now), "频道里不在线程中的各记各的")
+        XCTAssertEqual(SlackListen.homeItem(for: msg("C1", ts: "99.0", dm: false), among: all, now: now)?.id,
+                       "slack:C1:20.0", "群里不在线程中接着说的：10 分钟内回到同一条（线程里的不算）")
+        var stale = otherThread
+        stale.updatedAt = now.addingTimeInterval(-11 * 60)
+        XCTAssertNil(SlackListen.homeItem(for: msg("C1", ts: "99.0", dm: false), among: [threadRoot, threadReply, stale], now: now),
+                     "群里隔了 10 分钟以上：新的一件事")
 
         let dmRecent = item("slack:D1:50.0", status: .replied, terminal: "T2", daysAgo: 2)
         let dmThread = item("slack:D1:60.0", link: "https://x/archives/D1/p60?thread_ts=55.0&cid=D1", daysAgo: 0)

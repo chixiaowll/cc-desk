@@ -164,9 +164,12 @@ public enum SlackListen {
 
     /// 私信多久没说话就换新的一件事（新会话会读这个人的笔记和最近的私信，接得上）。
     public static let personSessionIdle: TimeInterval = 7 * 24 * 3600
+    /// 群里不在线程中接连说的话：离上一条多久以内算同一件事（12-21 主人：对方两分钟内连发两句，被拆成两条、开了两个会话）。
+    public static let channelBurstIdle: TimeInterval = 10 * 60
 
     /// 这条消息该回到哪一条（不管状态）：频道 / 私信里的线程按线程找；私信里直接聊的按人找（同一个私信对话，
-    /// 7 天内说过话的那条）。有会话在管的优先。用来让同一个线程、同一个人的话一直回到同一个会话，上下文都在。
+    /// 7 天内说过话的那条）；群里不在线程中的，10 分钟内同一个群里不在线程中的那条（接着说的同一件事）。
+    /// 有会话在管的优先。用来让同一个线程、同一个人、同一段群聊的话一直回到同一个会话，上下文都在。
     public static func homeItem(for message: Message, among items: [InboxItem], now: Date = Date()) -> InboxItem? {
         let mine = items.filter { $0.source == "Slack" && $0.id.hasPrefix("slack:\(message.channel):") }
         let candidates: [InboxItem]
@@ -176,7 +179,7 @@ public enum SlackListen {
             // 私信里直接聊：同一个人；线程里的回复不算（它们有自己的线程）。
             candidates = mine.filter { $0.link?.contains("thread_ts=") != true && now.timeIntervalSince($0.updatedAt) < personSessionIdle }
         } else {
-            return nil
+            candidates = mine.filter { $0.link?.contains("thread_ts=") != true && now.timeIntervalSince($0.updatedAt) < channelBurstIdle }
         }
         return candidates.sorted { a, b in
             if (a.terminalID != nil) != (b.terminalID != nil) { return a.terminalID != nil }

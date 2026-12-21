@@ -115,12 +115,12 @@ final class SlackListener: ObservableObject {
             guard let item = SlackListen.inboxItem(for: message), let db = model?.inbox.db else { return }
             // slack-watch 已经记过（可能已经处理了）的不覆盖。
             guard db.item(item.id) == nil else { return }
-            // 同一个线程 / 同一个人（私信直接聊，7 天内）的话回到原来那条：有会话在管的，并进去并交给那个会话接着处理
+            // 同一个线程 / 同一个人（私信直接聊，7 天内）/ 同一段群聊（不在线程中，10 分钟内）的话回到原来那条：有会话在管的，并进去并交给那个会话接着处理
             // （上下文都在）；没有会话的，并进去、重新标成「需要你」。不再每条各记各的、每次新开会话。
             if let home = SlackListen.homeItem(for: message, among: db.list(source: "Slack")),
                var merged = SlackListen.merging(message, into: home) {
                 let sender = message.userName ?? message.user
-                if let inbox = model?.inbox, home.terminalID != nil, inbox.hasSession(home) {
+                if let inbox = model?.inbox, inbox.hasSession(home) {  // 终端会话，或在机器人手里（机器人的没有 terminalID）
                     _ = try? db.save(merged)
                     // 对方可能连着发好几条：等他说完（停 45 秒，最多 3 分钟）再一起交给会话。
                     let words = (message.textPlain ?? message.text).trimmingCharacters(in: .whitespacesAndNewlines)
