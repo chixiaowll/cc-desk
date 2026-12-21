@@ -15,9 +15,10 @@ final class DetectingTerminalView: LocalProcessTerminalView {
         return contextMenu?() ?? super.menu(for: event)
     }
 
-    /// ⌘-点击：(终端视图, 点击行的文字, 列, 是否按着 ⇧) -> 是否已处理（识别出存在的文件）。
+    /// ⌘-点击：(终端视图, 屏幕各行的文字, 点击的行, 列, 是否按着 ⇧) -> 是否已处理（识别出存在的文件）。
+    /// 给全屏的行，好把折到下一行的长路径拼起来。
     /// 未处理时照常交给 SwiftTerm（URL / OSC 8 链接、选择、tmux 鼠标模式不受影响）。
-    static var pathClickHandler: ((DetectingTerminalView, String, Int, Bool) -> Bool)?
+    static var pathClickHandler: ((DetectingTerminalView, [String], Int, Int, Bool) -> Bool)?
     /// 按下时已处理的 ⌘-点击：吞掉对应的松开，不再交给 SwiftTerm / tmux。
     private var swallowMouseUp = false
 
@@ -88,15 +89,13 @@ final class DetectingTerminalView: LocalProcessTerminalView {
            link.contains("://"), !link.hasPrefix("file://") {
             return false
         }
-        guard let line = terminal.getLine(row: row) else { return false }
         // 每个单元格一个字符，列号与字符下标一一对应：宽字符后面的占位格换成不分隔路径的替身，空格子换成空格
         // （TerminalPaths.lineText）。
-        let cells = (0..<line.count).map { i -> (character: Character, width: Int) in
-            let cell = line[i]
-            return (cell.getCharacter(), Int(cell.width))
+        let texts = (0..<rows).map { r -> String in
+            guard let line = terminal.getLine(row: r) else { return "" }
+            return TerminalPaths.lineText((0..<line.count).map { i in (line[i].getCharacter(), Int(line[i].width)) })
         }
-        let text = TerminalPaths.lineText(cells)
-        return handler(self, text, col, event.modifierFlags.contains(.shift))
+        return handler(self, texts, row, col, event.modifierFlags.contains(.shift))
     }
 }
 

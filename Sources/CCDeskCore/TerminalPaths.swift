@@ -1,7 +1,7 @@
 import Foundation
 
 /// 终端里 ⌘-点击的文件路径识别（设计 §17）：从一行文字和点击的列取出路径片段，再解析成候选绝对路径。
-/// 只处理单行（不跨折行）；路径里不能有空白。
+/// 路径里不能有空白；被折到下一行的长路径（下一行只缩进、接着写）会拼起来再找（`resolve(rows:…)`）。
 public enum TerminalPaths {
     /// 路径片段的边界：空白、引号、括号、尖括号、竖线、逗号、分号，以及常见的中文标点。
     static let delimiters: Set<Character> = [
@@ -90,6 +90,53 @@ public enum TerminalPaths {
         add(token)
         if token.hasPrefix("a/") || token.hasPrefix("b/") { add(String(token.dropFirst(2))) }
         return out
+    }
+
+    /// 点击处这一段在行里的起止下标（含）；点在分隔符上为 nil。
+    static func span(in chars: [Character], column: Int) -> (Int, Int)? {
+        guard column >= 0, column < chars.count, !isDelimiter(chars[column]) else { return nil }
+        var start = column, end = column
+        while start > 0, !isDelimiter(chars[start - 1]) { start -= 1 }
+        while end + 1 < chars.count, !isDelimiter(chars[end + 1]) { end += 1 }
+        return (start, end)
+    }
+
+    /// 跨行的路径片段：长路径被程序（Claude Code 等）折到下一行、下一行缩进后接着写时，
+    /// 点哪一行都拼成整段——这一段是本行最后一段就接上下一行开头那段，是本行第一段就接上上一行最后那段。
+    /// 没有折行时与 `token(in:column:)` 相同。
+    public static func joinedToken(rows: [String], row: Int, column: Int) -> String? {
+        guard row >= 0, row < rows.count else { return nil }
+        let lines = rows.map(Array.init)
+        guard let (start, end) = span(in: lines[row], column: column) else { return nil }
+        func lastText(_ l: [Character]) -> Int? { l.lastIndex { !$0.isWhitespace && $0 != wideSpacer } }
+        func firstText(_ l: [Character]) -> Int? { l.firstIndex { !$0.isWhitespace } }
+        var raw = lines[row][start...end].map { $0 }
+        var r = row, e = end
+        while r + 1 < lines.count, lastText(lines[r]).map({ $0 <= e }) == true,
+              let i = firstText(lines[r + 1]), let (_, j) = span(in: lines[r + 1], column: i) {
+            raw += lines[r + 1][i...j]
+            r += 1
+            e = j
+        }
+        r = row
+        var s = start
+        while r > 0, firstText(lines[r]) == s, let k = lastText(lines[r - 1]), let (p, _) = span(in: lines[r - 1], column: k) {
+            raw = lines[r - 1][p...k] + raw
+            r -= 1
+            s = p
+        }
+        return clean(String(raw.filter { $0 != wideSpacer }))
+    }
+
+    /// 屏幕上各行 + 点的位置：先试拼上折行的整段，不存在再试只有本行的那段。
+    public static func resolve(rows: [String], row: Int, column: Int, cwd: String, home: String = NSHomeDirectory(),
+                               exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> String? {
+        if let joined = joinedToken(rows: rows, row: row, column: column),
+           let hit = candidates(for: joined, cwd: cwd, home: home).first(where: exists) {
+            return hit
+        }
+        guard row >= 0, row < rows.count else { return nil }
+        return resolve(line: rows[row], column: column, cwd: cwd, home: home, exists: exists)
     }
 
     /// 一步到位：第一个存在的候选路径。

@@ -246,4 +246,21 @@ final class TerminalPathsTests: XCTestCase {
                                              exists: { $0 == "/r/src/a.swift" }), "/r/src/a.swift")
         XCTAssertNil(TerminalPaths.resolve(line: "M src/none.swift", column: 4, cwd: "/r", home: "/h", exists: { _ in false }))
     }
+
+    /// 长路径被折到下一行（下一行缩进后接着写）：点上半、下半都拿到整段；没折行的不受影响。
+    func testWrappedPathIsJoined() {
+        let z = String(TerminalPaths.wideSpacer)
+        let rows = ["- 原\(z)片\(z)：\(z)/private/tmp/a-b/c5/",
+                    "  scratchpad/第\(z)二\(z)章\(z)_原\(z)片\(z).mp4",
+                    "",
+                    "你\(z)看\(z) next.md"]
+        let full = "/private/tmp/a-b/c5/scratchpad/第二章_原片.mp4"
+        XCTAssertEqual(TerminalPaths.joinedToken(rows: rows, row: 0, column: 12), full, "点上半")
+        XCTAssertEqual(TerminalPaths.joinedToken(rows: rows, row: 1, column: 4), full, "点下半")
+        XCTAssertEqual(TerminalPaths.resolve(rows: rows, row: 1, column: 4, cwd: "/r", home: "/h", exists: { $0 == full }), full)
+        // 拼出来的不存在：退回只看本行。
+        XCTAssertEqual(TerminalPaths.resolve(rows: rows, row: 0, column: 12, cwd: "/r", home: "/h",
+                                             exists: { $0 == "/private/tmp/a-b/c5" }), "/private/tmp/a-b/c5")
+        XCTAssertEqual(TerminalPaths.joinedToken(rows: rows, row: 3, column: 6), "next.md", "前一行是空行：不拼")
+    }
 }
