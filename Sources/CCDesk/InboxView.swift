@@ -698,8 +698,7 @@ struct InboxDetail: View {
 
     /// 行内 Markdown（粗体、代码、链接），保留换行。
     static func markdown(_ text: String) -> AttributedString {
-        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-            ?? AttributedString(text)
+        InlineMarkdown.parse(text)
     }
 }
 

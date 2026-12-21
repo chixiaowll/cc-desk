@@ -348,3 +348,23 @@ final class SlackConfirmTests: XCTestCase {
         XCTAssertEqual(pending["17159.0"], "i59")
     }
 }
+
+final class InlineMarkdownTests: XCTestCase {
+    private func links(_ s: String) -> [String] {
+        InlineMarkdown.parse(s).runs[\.link].compactMap { $0.0?.absoluteString }
+    }
+
+    /// 裸网址后面紧跟中文、全角标点：不算进链接。
+    func testBareURLStopsAtChinese() {
+        XCTAssertEqual(links("https://a.com/x看一下"), ["https://a.com/x"])
+        XCTAssertEqual(links("看 https://a.com/x?y=1，然后再说"), ["https://a.com/x?y=1"])
+        XCTAssertEqual(links("链接 https://a.com/x 后面"), ["https://a.com/x"])
+        XCTAssertEqual(String(InlineMarkdown.parse("https://a.com/x看一下").characters), "https://a.com/x看一下", "文字不变")
+    }
+
+    /// 写明的链接不动（显示文字和网址不同）。
+    func testExplicitLinksUntouched() {
+        XCTAssertEqual(links("[附件 图](file:///tmp/a.png)"), ["file:///tmp/a.png"])
+        XCTAssertEqual(links("[看这里](https://a.com/x)后面"), ["https://a.com/x"])
+    }
+}

@@ -178,8 +178,7 @@ struct ConsultJobRow: View {
 
     /// 完整回答：行内 markdown（粗体 / 代码 / 链接），保留换行。
     static func markdown(_ text: String) -> AttributedString {
-        (try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
-            ?? AttributedString(text)
+        InlineMarkdown.parse(text)
     }
 }
 
