@@ -42,4 +42,20 @@ final class TerminalLinksTests: XCTestCase {
         XCTAssertEqual(MissingFileLink.localPath("file:///tmp/a%20b.md"), "/tmp/a b.md")
         XCTAssertNil(MissingFileLink.localPath("https://example.com/a.md"))
     }
+
+    /// 网址后面紧跟中文：屏幕上是连着写的就截掉中文（不管链接是原样还是转码过的）。
+    func testTrailingChineseIsCut() {
+        let z = String(TerminalPaths.wideSpacer)
+        let rows = ["「https://a.com/x看\(z)一\(z)下\(z)」点开"]
+        XCTAssertEqual(TerminalLinks.trimTrailingText("https://a.com/x看一下", rows: rows), "https://a.com/x")
+        XCTAssertEqual(TerminalLinks.trimTrailingText("https://a.com/x%E7%9C%8B%E4%B8%80%E4%B8%8B", rows: rows), "https://a.com/x")
+        XCTAssertEqual(TerminalLinks.trimTrailingText("https://a.com/x?y=1，", rows: ["看 https://a.com/x?y=1，然后"]), "https://a.com/x?y=1")
+    }
+
+    /// 屏幕上显示的就是转码后的网址、或链接里没有中文：不动。
+    func testEncodedOrAsciiLinksUntouched() {
+        let encoded = "https://a.com/s?q=%E7%9C%8B"
+        XCTAssertEqual(TerminalLinks.trimTrailingText(encoded, rows: ["打开 " + encoded]), encoded)
+        XCTAssertEqual(TerminalLinks.trimTrailingText("https://a.com/x", rows: ["https://a.com/x 后面"]), "https://a.com/x")
+    }
 }

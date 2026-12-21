@@ -32,7 +32,7 @@ final class DetectingTerminalView: LocalProcessTerminalView {
             }
             return TerminalPaths.lineText(cells)
         }
-        let trimmed = TerminalLinks.trimJoinedListMarker(link, rows: rows)
+        let trimmed = TerminalLinks.trimTrailingText(TerminalLinks.trimJoinedListMarker(link, rows: rows), rows: rows)
         // 指向本机文件但文件不存在（agent 省了一两层目录、或者目录搬过）：往下找一找，找不到就说一声，不再什么都不发生
         if let path = MissingFileLink.localPath(trimmed), !FileManager.default.fileExists(atPath: path) {
             switch MissingFileLink.resolve(path) {

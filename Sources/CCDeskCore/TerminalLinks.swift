@@ -34,6 +34,20 @@ public enum TerminalLinks {
         }
         return link
     }
+
+    /// 网址后面紧跟的中文 / 全角标点被算进了链接（「https://a.com/x看一下」点开是「…/x%E7%9C%8B…」，12-21 主人）：
+    /// 屏幕上确实是「网址 + 中文」连着写的，就截到第一个非 ASCII 字符为止（末尾的英文标点一起去掉）。
+    /// 屏幕上显示的就是转码后的网址（%E7…）、或链接里本来没有中文的，原样返回。
+    public static func trimTrailingText(_ link: String, rows: [String]) -> String {
+        let decoded = link.removingPercentEncoding ?? link
+        guard decoded.unicodeScalars.contains(where: { !$0.isASCII }) else { return link }
+        let screen = rows.map { $0.replacingOccurrences(of: String(TerminalPaths.wideSpacer), with: "") }.joined(separator: "\n")
+        let flat = rows.map { $0.replacingOccurrences(of: String(TerminalPaths.wideSpacer), with: "") }.joined()
+        guard screen.contains(decoded) || flat.contains(decoded) else { return link }
+        var kept = Substring(String(decoded.prefix { $0.unicodeScalars.allSatisfy(\.isASCII) }))
+        while let last = kept.last, ".,;:!?'\")".contains(last) { kept = kept.dropLast() }
+        return kept.contains("://") ? String(kept) : link
+    }
 }
 
 /// 点开的本机文件不存在时兜底找一下：agent 写的相对路径常省掉一两层目录（「notes/x.md」实际在「资料/notes/x.md」），
