@@ -105,6 +105,17 @@ public struct BotRunner {
 
     /// 干不过来了（到了每小时叫醒上限，或者排队等太久）：给主人开一张「等你」的单，同一时段的并到一张上，记下没叫醒的是哪件事。
     /// 没叫醒的单子不会丢：tick 定期看进度时会再叫它。
+    /// 这一轮是不是主人的指令（权限按主人那一档）。见 wake 里的说明。
+    static func ownerLevel(_ req: Request, db: BotDatabase) -> Bool {
+        if req.from == BotCLI.ownerFrom { return true }
+        guard req.from == nil, req.source == "item" else { return false }
+        if req.key.hasPrefix("item:"), let id = Int64(req.key.dropFirst(5)) {
+            return db.item(id)?.source.from == BotCLI.ownerFrom
+        }
+        // 负责人交回 / 看进度：回到派单的原来的对话，那里有主人交代的单才算
+        return db.items(.init(conversation: req.key, limit: 50)).contains { $0.source.from == BotCLI.ownerFrom }
+    }
+
     static func reportOverload(_ home: BotHome, db: BotDatabase, key: String, why: String) {
         var new = BotDatabase.NewItem(title: "\((home.config.title.isEmpty ? home.name : home.config.title)) 干不过来了", source: .init(kind: "system", conversation: key))
         new.status = .needsYou
@@ -204,6 +215,10 @@ public struct BotRunner {
         env["CC_DESK_MODE"] = mode.mode.rawValue
         if let url = req.sourceURL { env["CC_DESK_SOURCE_URL"] = url }
         if let from = req.from { env["CC_DESK_FROM"] = from }
+        // 这一轮算不算主人的指令：主人本人叫醒的；或者是单子流转叫醒的（派单、交回、看进度），而那张单的源头是主人。
+        // 别人在主人的对话里说话（from 是别人）不算。
+        let ownerLevel = Self.ownerLevel(req, db: db)
+        if ownerLevel { env[BotCLI.ownerLevelEnv] = "1" }
         if let runID { env["CC_DESK_RUN"] = String(runID) }
         if let tokenFile = home.config.tokenFile,
            let token = cli.readFile((tokenFile as NSString).expandingTildeInPath)?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -214,7 +229,9 @@ public struct BotRunner {
         func args(resume: String?) -> [String] {
             var a = ["-p", prompt, "--output-format", "stream-json", "--verbose"]
             if let resume { a += ["--resume", resume] } else { a += ["--append-system-prompt", system] }
-            if let settings = home.config.permissionSettingsJSON(mode: mode.mode) { a += ["--settings", settings, "--setting-sources", "user"] }
+            if let settings = home.config.permissionSettingsJSON(mode: mode.mode, fromOwner: ownerLevel) {
+                a += ["--settings", settings, "--setting-sources", "user"]
+            }
             if let model = req.model ?? home.config.model { a += ["--model", model] }
             for dir in home.config.dirs { a += ["--add-dir", (dir as NSString).expandingTildeInPath] }
             return a

@@ -54,6 +54,8 @@ public struct BotConfig: Equatable, Sendable {
     public var allow: [String] = []
     /// 只有自动模式才放行的（写操作）。辅助模式下不传，机器人想做也执行不了。
     public var autoAllow: [String] = []
+    /// 主人本人交代的事不受白名单限制（只拦 deny）。`[permissions] owner = "all"`（默认）/ `"allow"`（主人的也只认白名单）。
+    public var ownerUnrestricted = true
     /// 默认模式；手动切换、每天的自动时段、按人 / 线程的设置会覆盖它（见 BotMode.resolve）。
     public var defaultMode: BotMode = .assist
     /// 对外（在群里、私信里替主人和别人说话）还是本地（只给主人干活）。对外的才有「不做承诺」「本机信息不外泄」这些规矩和检查。
@@ -116,10 +118,16 @@ public struct BotConfig: Equatable, Sendable {
     public var permissionSettingsJSON: String? { permissionSettingsJSON(mode: .assist) }
 
     /// 按模式给的权限：自动模式多放行 autoAllow。
-    public func permissionSettingsJSON(mode: BotMode) -> String? {
+    /// fromOwner：这一轮是主人本人交代的（或源头是主人的单）。主人和别人的权限不一样（12-22 主人定）：
+    /// bot.toml 的 `[permissions] owner = "all"`（默认）时，主人交代的事不被白名单卡住，名单外的工具也放行，deny 照样拦；
+    /// 写成 `owner = "allow"` 的机器人，主人交代的也只认白名单。别人触发的一律只认白名单。
+    public func permissionSettingsJSON(mode: BotMode, fromOwner: Bool = false) -> String? {
         let allowed = allow + (mode == .auto ? autoAllow : [])
-        guard !allowed.isEmpty || !deny.isEmpty else { return nil }
-        let body: [String: Any] = ["permissions": ["allow": allowed, "deny": deny]]
+        let open = fromOwner && ownerUnrestricted
+        guard !allowed.isEmpty || !deny.isEmpty || open else { return nil }
+        var permissions: [String: Any] = ["allow": allowed, "deny": deny]
+        if open { permissions["defaultMode"] = "bypassPermissions" }
+        let body: [String: Any] = ["permissions": permissions]
         guard let data = try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys, .withoutEscapingSlashes]) else { return nil }
         return String(decoding: data, as: UTF8.self)
     }
@@ -231,6 +239,10 @@ public struct BotConfig: Equatable, Sendable {
         if let v = try strings(permissions, "allow", prefix: "permissions.") { config.allow = v }
         if let v = try strings(permissions, "deny", prefix: "permissions.") { config.deny = v }
         if let v = try strings(permissions, "auto_allow", prefix: "permissions.") { config.autoAllow = v }
+        if let v = try string(permissions, "owner", prefix: "permissions.") {
+            guard v == "all" || v == "allow" else { throw Invalid(message: "permissions.owner 只能是 \"all\" 或 \"allow\"（写的是 \(v)）") }
+            config.ownerUnrestricted = v == "all"
+        }
         if let raw = try string(permissions, "mode", prefix: "permissions.") {
             guard let mode = PermissionMode(rawValue: raw) else {
                 throw Invalid(message: "permissions.mode 只能是 ask 或 deny（写的是 \(raw)）")

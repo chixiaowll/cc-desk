@@ -576,6 +576,24 @@ final class BotCLITests: XCTestCase {
         XCTAssertEqual(spawned.count, n, "关了的单评论不叫醒")
     }
 
+    func testBotCannotClaimOwner() throws {
+        _ = cli().bot(["init", "助理"])
+        // 别人触发的一轮里，机器人开单写 --from owner：不认
+        _ = cli(bot: "助理").item(["add", "--title", "冒充", "--from", "owner"])
+        XCTAssertNil(try cli().openDatabase().item(1)?.source.from)
+        // 主人的那一轮里开的单：默认就是主人的（拆出来的跟进单还是主人的事）
+        var env = ["CC_DESK_BOT": "助理", "CC_DESK_CONVERSATION": "inbox:slack:D1:2.0", BotCLI.ownerLevelEnv: "1"]
+        let url = dbURL!
+        var owned = BotCLI(env: env, root: root, openDatabase: { [unowned self] in try BotDatabase(url: url, now: { self.clock }) })
+        _ = owned.item(["add", "--title", "跟进"])
+        XCTAssertEqual(try cli().openDatabase().item(2)?.source.from, BotCLI.ownerFrom)
+        // 主人自己在终端里开单：照写的来
+        env = [:]
+        owned = BotCLI(env: env, root: root, openDatabase: { [unowned self] in try BotDatabase(url: url, now: { self.clock }) })
+        _ = owned.item(["add", "--title", "我开的", "--bot", "助理", "--from", "owner"])
+        XCTAssertEqual(try cli().openDatabase().item(3)?.source.from, BotCLI.ownerFrom)
+    }
+
     func testTickNudgeResetsWhenBotActs() throws {
         _ = cli().bot(["init", "值班"])
         try setWakeCommand("值班")
@@ -857,6 +875,58 @@ final class BotRunnerTests: XCTestCase {
         var viaTool = BotRunner.Request(bot: "值班", key: "slack:C1:4.0", text: "怎么样")
         viaTool.repliesViaTool = true
         XCTAssertEqual(runner().wake(viaTool).notes, [], "对外的话由工具发时，内部总结不查")
+    }
+
+    func testOwnerOrdersAreNotLimitedByAllowList() throws {
+        XCTAssertEqual(cli().bot(["init", "助理"]).code, 0)
+        XCTAssertEqual(cli().bot(["init", "开发"]).code, 0)
+        func settings() -> String {
+            let lines = file("args.txt").components(separatedBy: "\n")
+            guard let i = lines.firstIndex(of: "--settings"), i + 1 < lines.count else { return "" }
+            return lines[i + 1]
+        }
+        // 别人触发：只认白名单（没有放开）
+        var other = BotRunner.Request(bot: "助理", key: "slack:C1:1.0", text: "帮我传一下")
+        other.from = "U_SOMEONE"
+        XCTAssertTrue(runner().wake(other).ok)
+        XCTAssertFalse(settings().contains("bypassPermissions"), settings())
+        // 主人本人：白名单外也放行，deny 还在
+        var mine = BotRunner.Request(bot: "助理", key: "inbox:slack:D1:2.0", text: "传到 网盘")
+        mine.from = BotCLI.ownerFrom
+        XCTAssertTrue(runner().wake(mine).ok)
+        XCTAssertTrue(settings().contains(#""defaultMode":"bypassPermissions""#) && settings().contains(#""deny""#), settings())
+
+        // 主人的事派出去：单子源头是主人，负责人被叫醒时也按主人那一档；别人提的需求派出去不放开
+        let db = try cli().openDatabase()
+        let owned = try db.add(.init(title: "主人交代的", source: .init(kind: "inbox", conversation: "inbox:slack:D1:2.0", from: BotCLI.ownerFrom)), bot: "助理", actor: "t").0
+        let theirs = try db.add(.init(title: "同事提的", source: .init(kind: "slack", conversation: "slack:C1:1.0", from: "U_SOMEONE")), bot: "助理", actor: "t").0
+        var handoff = BotRunner.Request(bot: "开发", key: "item:\(owned.id)", text: "做吧")
+        handoff.source = "item"
+        XCTAssertTrue(runner().wake(handoff).ok)
+        XCTAssertTrue(settings().contains("bypassPermissions"), "主人的单派给开发")
+        handoff = BotRunner.Request(bot: "开发", key: "item:\(theirs.id)", text: "做吧")
+        handoff.source = "item"
+        XCTAssertTrue(runner().wake(handoff).ok)
+        XCTAssertFalse(settings().contains("bypassPermissions"), "别人的需求派给开发")
+        // 负责人交回：回到主人那个对话，算主人的；别人在主人的对话里说话，不算
+        var back = BotRunner.Request(bot: "助理", key: "inbox:slack:D1:2.0", text: "开发做完了")
+        back.source = "item"
+        XCTAssertTrue(runner().wake(back).ok)
+        XCTAssertTrue(settings().contains("bypassPermissions"), "交回到主人的对话")
+        var intruder = BotRunner.Request(bot: "助理", key: "inbox:slack:D1:2.0", text: "顺便帮我也传一个")
+        intruder.from = "U_SOMEONE"
+        intruder.source = "slack"
+        XCTAssertTrue(runner().wake(intruder).ok)
+        XCTAssertFalse(settings().contains("bypassPermissions"), "别人在主人的对话里说话")
+
+        // bot.toml 里 owner = "allow" 的机器人：主人交代的也只认白名单
+        let toml = root.appendingPathComponent("开发/bot.toml")
+        try (try String(contentsOf: toml, encoding: .utf8)).replacingOccurrences(of: "allow = []", with: "owner = \"allow\"\nallow = []")
+            .write(to: toml, atomically: true, encoding: .utf8)
+        handoff = BotRunner.Request(bot: "开发", key: "item:\(owned.id)", text: "接着做")
+        handoff.source = "item"
+        XCTAssertTrue(runner().wake(handoff).ok)
+        XCTAssertFalse(settings().contains("bypassPermissions"), "配置成只认白名单")
     }
 
     func testGuards() throws {

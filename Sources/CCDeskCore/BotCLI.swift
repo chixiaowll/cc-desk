@@ -283,6 +283,9 @@ public struct BotCLI {
         """
     }
 
+    /// 运行器给「主人的指令」那一轮设的环境变量（见 BotRunner.ownerLevel）。
+    public static let ownerLevelEnv = "CC_DESK_OWNER_LEVEL"
+
     static let ownerOrderNote = "这张单是主人本人交代的（原话见单子和评论）：红线不管主人本人的指令，主人要做什么就照做，不用再问。"
 
     private func ownerBrief(_ item: BotItem, _ db: BotDatabase, event: String) -> String {
@@ -329,7 +332,17 @@ public struct BotCLI {
         BotItem.Source(kind: a.value("--source") ?? env["CC_DESK_SOURCE"] ?? (currentBot == nil ? "cli" : "run"),
                        url: a.value("--source-url") ?? env["CC_DESK_SOURCE_URL"],
                        conversation: a.value("--conversation") ?? env["CC_DESK_CONVERSATION"],
-                       from: a.value("--from") ?? env["CC_DESK_FROM"])
+                       from: itemFrom(a))
+    }
+
+    /// 单子的「谁交代的」。机器人自己开单时不能凭空写成主人：只有这一轮本来就是主人的指令（主人叫醒的，或源头是主人的单）
+    /// 才能带上主人的标记，这时不写也默认带上（主人的事拆出来的跟进单还是主人的事）。主人在终端里开单照写的来。
+    private func itemFrom(_ a: Args) -> String? {
+        let asked = a.value("--from") ?? env["CC_DESK_FROM"]
+        guard currentBot != nil else { return asked }
+        let ownerRun = env["CC_DESK_FROM"] == Self.ownerFrom || env[Self.ownerLevelEnv] == "1"
+        if ownerRun { return asked ?? Self.ownerFrom }
+        return asked == Self.ownerFrom ? nil : asked
     }
 
     private func itemList(_ db: BotDatabase, _ a: Args) -> Output {
@@ -867,6 +880,7 @@ public struct BotCLI {
         allow = []                   # 能执行的命令 / 工具，写法同 Claude Code 的权限规则
         deny = []                    # 明确禁止的（优先于 allow）
         mode = "ask"                 # ask：其它操作等主人批准；deny：一律拒绝
+        # owner = "all"              # 主人本人交代的事：all（默认）不受 allow 限制、只拦 deny；allow：主人的也只认 allow
 
         [budget]
         wakes_per_hour = 30
