@@ -169,10 +169,11 @@ extension AssistantToolbox {
                 if key == .enter || key == .ctrlC { model.inputs.submitted(terminal.id) }
                 done(Self.text("pressed \(key.rawValue) in \(target.info.shortID)"))
             }
-            guard key == .ctrlC else { return press() }
-            confirm(question: L("assistant.confirm.interrupt", target.name),
-                    toast: L("assistant.toast.confirmInterrupt", target.name)) { ok in
-                ok ? press() : done(Self.text("cancelled by the user"))
+            guard key == .ctrlC, !alreadyConfirmed(args, tool: "press_key", target: target.row.id) else { return press() }
+            let question = L("assistant.confirm.interrupt", target.name)
+            confirm(question: question, toast: L("assistant.toast.confirmInterrupt", target.name)) { [weak self] reply in
+                guard let self else { return done(Self.shuttingDown) }
+                reply == .yes ? press() : done(self.notConfirmed(reply, question: question, tool: "press_key", target: target.row.id))
             }
         }
     }
@@ -203,7 +204,8 @@ extension AssistantToolbox {
             // 用户这句话要在请求出现（和播报）之后才开始说，否则先语音确认：说「批准」时可能还没听到 / 看到这个请求。
             let spokenAt = args.turn?.spokenAt
             guard AssistantToolPolicy.approvalNeedsConfirmation(spokenAt: spokenAt, waitingSince: episode.since,
-                                                                announcedAt: announced?.at) else { return apply() }
+                                                                announcedAt: announced?.at),
+                  !alreadyConfirmed(args, tool: "respond_approval", target: target.row.id) else { return apply() }
             let question: String
             if !approve {
                 question = L("assistant.confirm.deny", target.name)
@@ -214,8 +216,9 @@ extension AssistantToolbox {
             }
             let toast = approve ? L("assistant.toast.confirmApprove", target.name)
                                 : L("assistant.toast.confirmDeny", target.name)
-            confirm(question: question, toast: toast) { ok in
-                ok ? apply() : done(Self.text("cancelled by the user"))
+            confirm(question: question, toast: toast) { [weak self] reply in
+                guard let self else { return done(Self.shuttingDown) }
+                reply == .yes ? apply() : done(self.notConfirmed(reply, question: question, tool: "respond_approval", target: target.row.id))
             }
         }
     }
@@ -305,11 +308,16 @@ extension AssistantToolbox {
                 return done(Self.failure("\(target.info.shortID) runs in an external terminal; CC Desk only closes its own sessions"))
             }
             show(L("assistant.activity.close", target.name))
-            confirm(question: L("assistant.confirm.close", target.name), toast: L("assistant.toast.confirmClose", target.name)) { ok in
-                guard ok else { return done(Self.text("cancelled by the user")) }
+            let close = {
                 guard let row = model.sidebarRow(target.row.id) else { return done(Self.failure("session is already gone")) }
                 model.closeWithoutConfirmation(row)
                 done(Self.text("closed \(target.info.shortID)"))
+            }
+            if alreadyConfirmed(args, tool: "close_session", target: target.row.id) { return close() }
+            let question = L("assistant.confirm.close", target.name)
+            confirm(question: question, toast: L("assistant.toast.confirmClose", target.name)) { [weak self] reply in
+                guard let self else { return done(Self.shuttingDown) }
+                reply == .yes ? close() : done(self.notConfirmed(reply, question: question, tool: "close_session", target: target.row.id))
             }
         }
     }
@@ -325,18 +333,23 @@ extension AssistantToolbox {
             guard model.canTakeOver(target.row) else {
                 return done(Self.failure("\(target.info.shortID) cannot be taken over (no resumable session id)"))
             }
-            confirmTakeOver(target, done)
+            confirmTakeOver(target, confirmed: alreadyConfirmed(args, tool: "take_over", target: target.row.id), done)
         }
     }
 
-    private func confirmTakeOver(_ target: Target, _ done: @escaping Completion) {
+    private func confirmTakeOver(_ target: Target, confirmed: Bool = false, _ done: @escaping Completion) {
         guard let model else { return done(Self.shuttingDown) }
         show(L("assistant.activity.takeOver", target.name))
-        confirm(question: L("assistant.confirm.takeOver", target.name), toast: L("assistant.toast.confirmTakeOver", target.name)) { ok in
-            guard ok else { return done(Self.text("cancelled by the user")) }
+        let go = {
             guard let row = model.sidebarRow(target.row.id) else { return done(Self.failure("session is already gone")) }
             model.takeOver(row, confirmed: true)
             done(Self.text("taking over \(target.info.shortID): it restarts inside CC Desk in a few seconds"))
+        }
+        if confirmed { return go() }
+        let question = L("assistant.confirm.takeOver", target.name)
+        confirm(question: question, toast: L("assistant.toast.confirmTakeOver", target.name)) { [weak self] reply in
+            guard let self else { return done(Self.shuttingDown) }
+            reply == .yes ? go() : done(self.notConfirmed(reply, question: question, tool: "take_over", target: target.row.id))
         }
     }
 

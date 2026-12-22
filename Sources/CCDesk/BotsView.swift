@@ -155,7 +155,7 @@ private struct BotHomeColumn: View {
             .fixedSize()
             HStack(spacing: 6) {
                 Text(s.modeWhy).uiFont(size: 11).foregroundStyle(theme.fg3).lineLimit(1)
-                if s.modeWhy.contains("手动") {
+                if s.modeManual {
                     Button(L("bots.mode.reset")) { bots.setMode(s.id, nil) }
                         .buttonStyle(.plain).uiFont(size: 11).foregroundStyle(theme.action)
                 }

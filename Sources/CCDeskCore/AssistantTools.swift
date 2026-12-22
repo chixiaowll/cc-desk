@@ -120,12 +120,14 @@ public enum AssistantTools {
             description: "Press a key in a session inside CC Desk. ctrl-c asks the user to confirm.",
             parameters: [.init("session", .string, sessionRef),
                          .init("key", .string, "Key to press.", required: true,
-                               options: ["enter", "escape", "ctrl-c", "up", "down", "tab"])]),
+                               options: ["enter", "escape", "ctrl-c", "up", "down", "tab"]),
+                         .init("confirmed", .boolean, "Only after this tool returned \"not done yet\" and the user's words clearly meant yes.")]),
         AssistantToolSpec(
             name: "respond_approval",
             description: "Approve or deny the permission prompt of a session that is waiting_for_approval.",
             parameters: [.init("session", .string, sessionRef),
-                         .init("approve", .boolean, "true = approve, false = deny.", required: true)]),
+                         .init("approve", .boolean, "true = approve, false = deny.", required: true),
+                         .init("confirmed", .boolean, "Only after this tool returned \"not done yet\" and the user's words clearly meant yes.")]),
         AssistantToolSpec(
             name: "new_session",
             description: "Start a new agent session in a project; an optional prompt is sent as its first message.",
@@ -139,7 +141,7 @@ public enum AssistantTools {
         AssistantToolSpec(
             name: "close_session",
             description: "Close a session inside CC Desk. Asks the user to confirm.",
-            parameters: [.init("session", .string, sessionRef, required: true)]),
+            parameters: [.init("session", .string, sessionRef, required: true), .init("confirmed", .boolean, "Only after this tool returned \"not done yet\" and the user's words clearly meant yes.")]),
         AssistantToolSpec(
             name: "consult",
             description: "Ask a stronger model (the senior assistant) a question that needs real reasoning or reading " +
@@ -207,7 +209,7 @@ public enum AssistantTools {
         AssistantToolSpec(
             name: "take_over",
             description: "Move an external terminal session into CC Desk (it is restarted with resume). Asks the user to confirm.",
-            parameters: [.init("session", .string, sessionRef, required: true)]),
+            parameters: [.init("session", .string, sessionRef, required: true), .init("confirmed", .boolean, "Only after this tool returned \"not done yet\" and the user's words clearly meant yes.")]),
     ]
 
     public static func spec(named name: String) -> AssistantToolSpec? {

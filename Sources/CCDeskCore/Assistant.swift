@@ -233,7 +233,8 @@ public enum AssistantPrompt {
     How to act on an [UTTERANCE]:
     - Use tools to do the work; several calls in one turn are fine. Call tools without commentary — only your final \
     reply after the last tool result is spoken. Act directly — tools that need the user's \
-    confirmation ask the user themselves; if one returns "cancelled", just acknowledge briefly, do not ask again.
+    confirmation ask the user themselves; if one returns "cancelled", just acknowledge briefly, do not ask again; \
+    if one returns "not done yet" with the user's answer, judge that answer yourself as the tool result says.
     - Anything that sounds like work for a coding agent (改 / 加 / 修 / 实现 / 写 / 看看 / 跑 / 测试 / 解释…, a \
     question for the agent, an answer to the agent) is content for the selected session (selected:true in the latest \
     Context): call type_text at once with submit=false. Do not ask which file or function — the agent knows its own \
@@ -422,81 +423,3 @@ public struct AssistantTurnText: Equatable, Sendable {
     }
 }
 
-// MARK: - 本地快速回答
-
-public enum AssistantLocal {
-
-    /// 「哪些在等我」类问题：不调用模型，直接从侧栏状态回答。
-    public static func isWaitingQuestion(_ utterance: String) -> Bool {
-        let n = ConversationCommands.normalize(utterance)
-        let zh = ["哪些在等我", "哪个在等我", "谁在等我", "有没有在等我", "有谁在等我", "哪些会话在等我", "哪些在等",
-                  "哪些需要我", "哪个需要我", "有没有需要我", "哪些等我", "什么在等我", "有什么在等我", "哪些在等批准", "谁在等批准"]
-        let en = ["whatswaitingforme", "whoswaitingforme", "whatiswaitingforme", "whoiswaitingforme",
-                  "anythingwaitingforme", "whichsessionsarewaiting", "whatswaiting", "anythingwaiting"]
-        return zh.contains(where: n.contains) || en.contains(where: n.contains)
-    }
-
-    /// 「问他一下 X」「跟它说 X」「在终端里输入 X」：转述给 agent 的话，返回 X（直接填入，不调用模型）。
-    public static func relayContent(_ utterance: String) -> String? {
-        var text = utterance.trimmingCharacters(in: .whitespacesAndNewlines)
-        func strip(_ prefixes: [String]) -> Bool {
-            for p in prefixes where text.hasPrefix(p) && text.count > p.count {
-                text = String(text.dropFirst(p.count)).trimmingCharacters(in: relayTrim)
-                return true
-            }
-            return false
-        }
-        for marker in ["终端里面输入", "终端里输入", "终端中输入", "终端输入"] {
-            if let r = text.range(of: marker) {
-                text = String(text[r.upperBound...]).trimmingCharacters(in: relayTrim)
-                return ConversationText.isMeaningful(text) ? text : nil
-            }
-        }
-        while strip(["我是说", "我说", "你", "帮我", "请", "麻烦", "那", "就"]) {}
-        let relays = ["问他一下", "问它一下", "问一下他", "问一下它", "问问他", "问问它", "问他", "问它",
-                      "跟他说", "跟它说", "和他说", "和它说", "告诉他", "告诉它", "对他说", "对它说",
-                      "让他", "让它", "叫他", "叫它", "输入"]
-        guard strip(relays) else { return nil }
-        return ConversationText.isMeaningful(text) ? text : nil
-    }
-
-    static let relayTrim = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "，,：:、"))
-
-    /// 「有哪些会话」类问题：不调用模型，直接念出侧栏里的会话与状态。
-    public static func isListQuestion(_ utterance: String) -> Bool {
-        let n = ConversationCommands.normalize(utterance)
-        let zh = ["有哪些会话", "哪些会话", "有几个会话", "几个会话", "列出会话", "列一下会话", "会话列表", "所有会话",
-                  "有什么会话", "都有哪些会话", "开了哪些", "开着哪些", "有哪些session", "哪些session", "session列表",
-                  "列出所有", "现在都有哪些", "现在有哪些"]
-        let en = ["listsessions", "listthesessions", "whatsessions", "whichsessions", "howmanysessions", "listallsessions"]
-        return zh.contains(where: n.contains) || en.contains(where: n.contains)
-    }
-
-    static let listLimit = 8
-
-    public static func listAnswer(sessions: [AssistantSessionInfo]) -> String {
-        guard !sessions.isEmpty else { return L("assistant.list.none") }
-        let items = sessions.prefix(listLimit).map { s -> String in
-            L("assistant.list.item", AssistantContext.clip(s.dir, 16), statusWord(s.status))
-        }.joined(separator: L("assistant.list.separator"))
-        let more = sessions.count > listLimit ? L("assistant.list.more", sessions.count - listLimit) : ""
-        return L("assistant.list.summary", sessions.count, items) + more
-    }
-
-    static func statusWord(_ status: AgentStatus) -> String {
-        switch status {
-        case .working: return L("assistant.status.working")
-        case .waiting: return L("assistant.status.waiting")
-        case .idle: return L("assistant.status.idle")
-        case .ended: return L("assistant.status.ended")
-        case .unknown: return L("assistant.status.unknown")
-        }
-    }
-
-    public static func waitingAnswer(sessions: [AssistantSessionInfo]) -> String {
-        let waiting = sessions.filter(\.status.isWaiting)
-        guard !waiting.isEmpty else { return L("assistant.waiting.none") }
-        let names = waiting.prefix(3).map { AssistantContext.clip($0.title, 16) }.joined(separator: L("assistant.list.separator"))
-        return waiting.count == 1 ? L("assistant.waiting.one", names) : L("assistant.waiting.many", waiting.count, names)
-    }
-}

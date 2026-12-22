@@ -50,7 +50,7 @@ final class ConversationMode: NSObject, ObservableObject, @unchecked Sendable {
     /// 选中会话最近一轮的回复摘要（作为助手的上下文）。
     var lastSummaries: [UUID: String] = [:]
     /// 等待语音确认的工具调用（关闭 / 接管 / 中断）：截止时间与回调。
-    var pendingConfirmation: (deadline: TimeInterval, completion: (Bool) -> Void)?
+    var pendingConfirmation: (deadline: TimeInterval, completion: (ConfirmReply) -> Void)?
     /// 每次开始等助手加一；迟到的回复 / 看门狗据此判断是不是同一轮。
     var thinkingTurn = 0
     var thinkingWatchdog: DispatchWorkItem?
@@ -212,7 +212,7 @@ final class ConversationMode: NSObject, ObservableObject, @unchecked Sendable {
         thinkingWatchdog = nil
         heard = nil
         activity = nil
-        resolveConfirmation(false)
+        resolveConfirmation(.no)
         announcedApproval = nil
         speakingCompanion = false
         // 关闭对话模式：取消通用助手排队 / 回答中的问题。
@@ -267,7 +267,7 @@ final class ConversationMode: NSObject, ObservableObject, @unchecked Sendable {
         session.persistent = Self.persistentEnabled
         let now = ProcessInfo.processInfo.systemUptime
         if let pending = pendingConfirmation, now > pending.deadline {
-            resolveConfirmation(false)
+            resolveConfirmation(.no)
             showToast(L("assistant.toast.cancelled"))
         }
         for action in session.tick(now: now) { perform(action, target: nil) }

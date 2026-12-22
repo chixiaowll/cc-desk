@@ -491,26 +491,25 @@ public struct BotCLI {
     /// 对外的回复查一遍本机信息（路径、令牌、密钥），有就开一张给主人看（同一处只标一次）。命令名沿用旧的。
     private func botCheckCommitment(_ home: BotHome, _ a: Args) -> Output {
         guard let reply = text(a, "text") else { return fail("要给出 --text 或 --text-file（机器人这次的回复）", code: 2) }
-        if home.config.audience == .local { return ok("本地机器人，不查承诺和本机信息") }
-        guard let sinceRaw = a.value("--since"), let since = Self.parseSince(sinceRaw) else {
-            return fail("要给出 --since（这次运行开始的时间，Unix 秒或 YYYY-MM-DD HH:MM:SS）", code: 2)
-        }
-        var notes: [String] = []
-        if let leak = PrivacyCheck.firstLeak(in: reply), let db = try? openDatabase() {
-            let key = a.value("--key") ?? "unknown"
-            var new = BotDatabase.NewItem(title: "（本机信息）回复里出现了\(leak.kind)",
-                                          source: BotItem.Source(kind: a.value("--source") ?? "system", url: a.value("--source-url"),
-                                                                 conversation: key, from: a.value("--from")))
-            new.tags = ["本机信息"]
-            new.dedupeKey = "privacy:\(key):\(BotPreamble.hash(leak.text))"
-            new.doneMeans = "主人看过：要不要撤回或更正那条消息；机器人以后别这么说"
-            if let (item, created) = try? db.add(new, bot: home.name, actor: "system") {
-                try? db.comment(item.id, author: "system", text: "出现的片段（已打码）：" + Self.mask(leak.text))
-                notes.append((created ? "标记了一处本机信息 " : "已标记过 ") + BotPreamble.itemLine(item))
-            }
-        }
-        // 是不是对人许诺靠机器人自己按规则理解，不用关键词猜（猜不准，还会把给主人的汇报当成许诺）。
-        return ok((notes.isEmpty ? ["没有本机信息"] : notes).joined(separator: "\n"))
+        if home.config.audience == .local { return ok("本地机器人，不查本机信息") }
+        let source = BotItem.Source(kind: a.value("--source") ?? "system", url: a.value("--source-url"),
+                                    conversation: a.value("--key") ?? "unknown", from: a.value("--from"))
+        return ok(flagLocalInfo(home, reply: reply, source: source) ?? "没有本机信息")
+    }
+
+    /// 对外的回复里出现本机路径、令牌、密钥：开一张单给主人看（同一处只标一次）。返回给运行记录的一句说明；没有就是 nil。
+    /// 是不是对人许诺不在这里查：那要理解意思，交给机器人按规则自己把握，不用关键词猜。
+    public func flagLocalInfo(_ home: BotHome, reply: String, source: BotItem.Source) -> String? {
+        guard home.config.audience != .local, let leak = PrivacyCheck.firstLeak(in: reply), let db = try? openDatabase() else { return nil }
+        let key = source.conversation ?? "unknown"
+        var new = BotDatabase.NewItem(title: "（本机信息）回复里出现了\(leak.kind)", source: source)
+        new.tags = ["本机信息"]
+        new.dedupeKey = "privacy:\(key):\(BotPreamble.hash(leak.text))"
+        new.doneMeans = "主人看过：要不要撤回或更正那条消息；机器人以后别这么说"
+        guard let (item, created) = try? db.add(new, bot: home.name, actor: "system") else { return nil }
+        guard created else { return nil }
+        try? db.comment(item.id, author: "system", text: "出现的片段（已打码）：" + Self.mask(leak.text))
+        return "标记了一处本机信息 " + BotPreamble.itemLine(item)
     }
 
     /// 家目录提交一次（没有仓库就先建）。没有改动时什么都不做。
@@ -959,7 +958,7 @@ public struct BotCLI {
            ccdesk bot init NAME [--title T]
            ccdesk bot prepare NAME --key KEY [--source S --from U --from-name N --place P] [--trigger …|--trigger-file F]
            ccdesk bot record NAME --key KEY --session ID [--fingerprint F] [--memory-hash H]
-           ccdesk bot check-commitment NAME --text-file F --since T --key KEY [--source-url U --from U]
+           ccdesk bot check-commitment NAME --text-file F --key KEY [--source-url U --from U]   （查对外回复里的本机信息）
            ccdesk bot commit NAME [--message M]
            ccdesk bot tick [--bot NAME] [--dry-run]          （顺带每天把单子备份进家目录 ledger/items.jsonl）
            ccdesk bot watch [--bot NAME] [--dry-run]         （跑单子上的检查命令，满足了叫醒管这张单的）

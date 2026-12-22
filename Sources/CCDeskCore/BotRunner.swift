@@ -257,13 +257,8 @@ public struct BotRunner {
                                            memoryHash: header.memoryHash, lastRunAt: cli.now()))
         }
         if exit == 0, !final.isEmpty, home.config.audience == .external, !req.repliesViaTool {
-            var checker = cli
-            checker.readFile = { _ in final }
-            var check = ["check-commitment", home.name, "--text-file", "-", "--since", String(started.timeIntervalSince1970),
-                         "--key", req.key, "--source", req.source]
-            if let url = req.sourceURL { check += ["--source-url", url] }
-            let out = checker.bot(check).stdout.trimmingCharacters(in: .whitespacesAndNewlines)
-            notes += out.split(separator: "\n").map(String.init).filter { $0.hasPrefix("标记") }
+            let source = BotItem.Source(kind: req.source, url: req.sourceURL, conversation: req.key)
+            if let note = cli.flagLocalInfo(home, reply: final, source: source) { notes.append(note) }
         }
         _ = cli.botCommit(home, message: req.key)
         _ = cli.commitKnowledge(message: "\(home.name)：\(req.key)")

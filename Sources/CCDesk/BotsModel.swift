@@ -16,6 +16,8 @@ final class BotsModel: ObservableObject {
         var lastRun: BotRun?
         var mode: BotMode = .assist
         var modeWhy: String = ""
+        /// 主人手动切过模式（整个机器人的）：可以「恢复默认」。
+        var modeManual = false
         /// 停了的常驻任务（侧栏标出来）。
         var residentDown: [String] = []
         /// 正在跑的对话（侧栏列在机器人下面，点进去看过程）。
@@ -110,7 +112,9 @@ final class BotsModel: ObservableObject {
                 let needs = open.filter { $0.status == .needsYou }
                 // 你在 Slack 里亲自交代的事：要你定的由萧何在那条 thread 里问你，不在 CC Desk 里挂「需要你」。
                 waitingYou += needs.filter { !BotsModel.askedInSlack($0) }
-                let mode = BotMode.resolve(home.config, overrides: db.modeOverrides(bot: home.name), now: Date())
+                let overrides = db.modeOverrides(bot: home.name)
+                let mode = BotMode.resolve(home.config, overrides: overrides, now: Date())
+                let manual = overrides.contains { $0.bot == home.name && $0.key.isEmpty && $0.active(Date()) }
                 let down = home.config.services.contains(where: \.isResident)
                     ? self.serviceManager.status(home).filter { st in st.pid == nil && home.config.services.first { $0.name == st.service }?.isResident == true }.map(\.service)
                     : []
@@ -123,7 +127,7 @@ final class BotsModel: ObservableObject {
                 summaries.append(Summary(home: home, open: open.filter { $0.status == .open }.count,
                                          waiting: open.filter { $0.status == .waiting }.count, needsYou: needs.filter { !BotsModel.askedInSlack($0) }.count,
                                          replyYou: needs.filter { BotsModel.askedInSlack($0) }.count,
-                                         lastRun: recent.first, mode: mode.mode, modeWhy: mode.why,
+                                         lastRun: recent.first, mode: mode.mode, modeWhy: mode.why, modeManual: manual,
                                          residentDown: down, active: active))
             }
             waitingYou.sort { $0.updatedAt < $1.updatedAt }
@@ -141,7 +145,7 @@ final class BotsModel: ObservableObject {
                 history = Self.gitHistory(home.directory)
             }
             let brokenNames = brokenList.map { "\($0.name)：\($0.error)" }
-            let signature = "\(summaries.map { "\($0.id)\($0.open)\($0.waiting)\($0.needsYou)\($0.lastRun?.id ?? 0)\($0.lastRun?.status ?? "")\($0.lastRun?.endedAt == nil)\($0.home.config.title)\($0.home.config.avatarHue)\($0.mode)\($0.modeWhy)\($0.residentDown)" })"
+            let signature = "\(summaries.map { "\($0.id)\($0.open)\($0.waiting)\($0.needsYou)\($0.lastRun?.id ?? 0)\($0.lastRun?.status ?? "")\($0.lastRun?.endedAt == nil)\($0.home.config.title)\($0.home.config.avatarHue)\($0.mode)\($0.modeWhy)\($0.modeManual)\($0.residentDown)" })"
                 + "\(waitingYou.map { "\($0.id)\($0.updatedAt.timeIntervalSince1970)" })"
                 + "\(items.map { "\($0.id)\($0.updatedAt.timeIntervalSince1970)" })\(runs.map { "\($0.id)\($0.status)" })"
                 + "\(history.map(\.sha))\(brokenNames)\(selected ?? "")\(services.map { $0.service + $0.text })\(conversations.map { $0.key + ($0.sessionID ?? "") })"

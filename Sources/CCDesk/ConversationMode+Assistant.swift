@@ -4,28 +4,12 @@ import CCDeskCore
 
 /// 语音助手（设计 §12/§13）：交给常驻助手的话、等待与看门狗、工具反馈与语音确认、回复摘要。
 extension ConversationMode {
-    /// 本地规则没命中的话：「哪些在等我」「有哪些会话」本地回答，转述直接填入，其余交给常驻助手（期间提示音 +「思考中…」）。
+    /// 口令以外的话都交给常驻助手理解（期间提示音 +「思考中…」）：它看得到会话和状态，会自己回答、转述或打字。
     func assist(_ text: String, target: UUID?) {
         guard let host else { return perform(.insert(text), target: target) }
         let context = host.assistantContext(pendingText: target.map(inputs.pending) ?? "",
                                             lastSummary: target.flatMap { lastSummaries[$0] })
         if continueCompanion(text) { return }
-        if AssistantLocal.isWaitingQuestion(text) {
-            return speak(AssistantLocal.waitingAnswer(sessions: context.sessions))
-        }
-        if let content = AssistantLocal.relayContent(text) {
-            AssistantDiag.log("relay -> insert \"\(content)\"")
-            // 「让它继续」：正在等批准时就是批准。
-            if ConversationCommands.normalize(content) == "继续", target.flatMap(statusOf)?.isWaiting == true {
-                return perform(.approve, target: target)
-            }
-            return perform(.insert(content), target: target)
-        }
-        if AssistantLocal.isListQuestion(text) {
-            let answer = AssistantLocal.listAnswer(sessions: context.sessions)
-            assistant.note("user asked \"\(text)\"; CC Desk answered \"\(answer)\"")
-            return speak(answer)
-        }
         let current = generation
         let turn = beginThinking(heard: text)
         assistant.handle(utterance: text, spokenAt: utteranceStartedAt, context: context) { [weak self] result in
@@ -115,9 +99,10 @@ extension ConversationMode {
         session.noteSpeech(now: ProcessInfo.processInfo.systemUptime)
     }
 
-    /// 播报确认问题并显示提示条，等最多 `window` 秒的「确认」；其他话 / 超时 / 关闭对话模式都算取消。
-    func requestConfirmation(question: String, toast: String, window: TimeInterval, completion: @escaping (Bool) -> Void) {
-        resolveConfirmation(false)
+    /// 播报确认问题并显示提示条，等最多 `window` 秒的回答：口令（确认 / 取消）直接定；别的话原样交回去由助手模型理解；
+    /// 超时 / 关闭对话模式算不要。
+    func requestConfirmation(question: String, toast: String, window: TimeInterval, completion: @escaping (ConfirmReply) -> Void) {
+        resolveConfirmation(.no)
         let now = ProcessInfo.processInfo.systemUptime
         pendingConfirmation = (now + window, completion)
         // 问题之前说的话不能当作回答：丢掉排队的，正在识别的那句由 apply 按开始时间丢弃；播报完再更新这个时刻。
@@ -128,21 +113,29 @@ extension ConversationMode {
         speak(question)
     }
 
-    func resolveConfirmation(_ ok: Bool) {
+    func resolveConfirmation(_ reply: ConfirmReply) {
         guard let pending = pendingConfirmation else { return }
         pendingConfirmation = nil
-        AssistantDiag.log("confirm -> \(ok)")
-        pending.completion(ok)
+        AssistantDiag.log("confirm -> \(reply)")
+        pending.completion(reply)
     }
 
-    /// 等待确认时听到的话：「确认」类 → 执行；其他话 → 取消（这句话不再另作处理）。
+    /// 等待确认时听到的话：确认口令 → 执行；取消口令 → 不做；别的话 → 原话交回助手模型，由它理解是要还是不要。
     func answerConfirmation(_ text: String) {
         let spoken = session.matcher.match(text) ?? text
         guard ConversationText.isMeaningful(spoken) else { return }
-        let ok = ConversationCommands.parse(spoken, waiting: true) == .approve || Self.isConfirmation(spoken)
         AssistantDiag.log("heard \"\(text)\" while confirming")
-        if !ok { showToast(L("assistant.toast.cancelled")) } else { toast = nil }
-        resolveConfirmation(ok)
+        let command = ConversationCommands.parse(spoken, waiting: true)
+        if command == .approve || Self.isConfirmation(spoken) {
+            toast = nil
+            resolveConfirmation(.yes)
+        } else if command == .deny || command == .cancel {
+            showToast(L("assistant.toast.cancelled"))
+            resolveConfirmation(.no)
+        } else {
+            toast = nil
+            resolveConfirmation(.said(spoken))
+        }
     }
 
     static func isConfirmation(_ text: String) -> Bool {

@@ -143,45 +143,7 @@ final class AssistantTests: ZhHansTestCase {
         XCTAssertEqual(silent.spoken(result: "好了"), "好了")
     }
 
-    // MARK: 本地回答
-
-    func testWaitingQuestionDetection() {
-        for s in ["哪些在等我", "有哪些在等我？", "嗯，谁在等我呀", "What's waiting for me?"] {
-            XCTAssertTrue(AssistantLocal.isWaitingQuestion(s), s)
-        }
-        for s in ["等我一下", "帮我把等待逻辑改一下", "发了吧"] {
-            XCTAssertFalse(AssistantLocal.isWaitingQuestion(s), s)
-        }
-    }
-
-    func testWaitingAnswer() {
-        XCTAssertEqual(AssistantLocal.waitingAnswer(sessions: context().sessions), "没有会话在等你")
-        XCTAssertEqual(AssistantLocal.waitingAnswer(sessions: context(selectedWaiting: true).sessions), "中国诗歌视频课程在等你")
-        let many = context(selectedWaiting: true).sessions + [
-            AssistantSessionInfo(rowID: "r", title: "另一个", dir: "d", agent: .pi, status: .waiting(nil), isSelected: false),
-        ]
-        XCTAssertEqual(AssistantLocal.waitingAnswer(sessions: many), "2 个在等你：中国诗歌视频课程、另一个")
-    }
-
-    // MARK: 会话列表
-
-    func testListQuestionAnsweredLocally() {
-        XCTAssertTrue(AssistantLocal.isListQuestion("现在有哪些会话？"))
-        XCTAssertTrue(AssistantLocal.isListQuestion("帮我列出会话"))
-        XCTAssertFalse(AssistantLocal.isListQuestion("它刚才改了哪些文件"))
-        XCTAssertEqual(AssistantLocal.listAnswer(sessions: context().sessions), "共 2 个会话：poems空闲、herdr在处理")
-        XCTAssertEqual(AssistantLocal.listAnswer(sessions: []), "现在没有会话")
-    }
-
-    func testRelayContent() {
-        XCTAssertEqual(AssistantLocal.relayContent("你问他一下有没有开发完成。"), "有没有开发完成。")
-        XCTAssertEqual(AssistantLocal.relayContent("我说他在这个终端里面输入现在已经运行完了吗?"), "现在已经运行完了吗?")
-        XCTAssertEqual(AssistantLocal.relayContent("跟它说，把测试跑一下"), "把测试跑一下")
-        XCTAssertEqual(AssistantLocal.relayContent("让它继续"), "继续")
-        XCTAssertNil(AssistantLocal.relayContent("帮我切到 poems 那个"))
-        XCTAssertNil(AssistantLocal.relayContent("它刚才改了哪些文件"))
-        XCTAssertNil(AssistantLocal.relayContent("问他"))
-    }
+    // MARK: 上下文
 
     func testSessionPositionInContextJSON() {
         let info = AssistantSessionInfo(rowID: "r", shortID: "s1", title: "t", dir: "d", agent: .claude, status: .idle,

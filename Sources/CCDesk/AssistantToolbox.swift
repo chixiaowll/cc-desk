@@ -4,6 +4,12 @@ import CCDeskCore
 /// 助手工具的执行者（设计 §13）：控制接口的每个方法（= MCP 工具）在主线程执行，复用 AppModel 的现有动作。
 /// 会话引用（短 id / 标题 / 目录）在这里解析；需确认的动作经对话模式语音确认（关闭时用 NSAlert）。
 /// 新增工具：在 CCDeskCore 的 `AssistantTools.all` 里定义，再在 `dispatch` 里加一个分支。只在主线程使用。
+/// 语音确认的回答：要、不要，或者说了别的话（原话交给模型理解）。
+enum ConfirmReply: Equatable {
+    case yes, no
+    case said(String)
+}
+
 final class AssistantToolbox {
     typealias Completion = (Result<JSONValue, ControlError>) -> Void
     static let confirmWindow: TimeInterval = 15
@@ -134,8 +140,28 @@ final class AssistantToolbox {
         model?.conversation.toolStarted(activity, quiet: quiet)
     }
 
+    /// 语音确认没对上口令时，模型可以凭用户的原话再调一次同一个工具（confirmed=true）：只对刚问过的那一件事、2 分钟内有效一次。
+    private var unclearConfirmation: (tool: String, target: String, at: Date)?
+
+    /// 这次调用带了 confirmed=true，而且正是刚才没听懂回答的那一件。
+    func alreadyConfirmed(_ args: ToolArgs, tool: String, target: String) -> Bool {
+        guard args.bool("confirmed") == true, let u = unclearConfirmation,
+              u.tool == tool, u.target == target, Date().timeIntervalSince(u.at) < 120 else { return false }
+        unclearConfirmation = nil
+        return true
+    }
+
+    /// 没确认：说了「不要」就是取消；说了别的话，把原话交给模型判断。
+    func notConfirmed(_ reply: ConfirmReply, question: String, tool: String, target: String) -> Result<JSONValue, ControlError> {
+        guard case .said(let words) = reply else { return Self.text("cancelled by the user") }
+        unclearConfirmation = (tool, target, Date())
+        return Self.text("not done yet: you asked the user \"\(question)\" and they answered \"\(words)\". " +
+                         "If that clearly means yes, call \(tool) again with the same arguments plus confirmed=true; " +
+                         "if it means no, acknowledge briefly; if it is unclear, say it was not done and ask again in one short line.")
+    }
+
     /// 语音确认（对话模式开启时）或 NSAlert；completion 在主线程。
-    func confirm(question: String, toast: String, completion: @escaping (Bool) -> Void) {
+    func confirm(question: String, toast: String, completion: @escaping (ConfirmReply) -> Void) {
         if let conversation = model?.conversation, conversation.isOn {
             conversation.requestConfirmation(question: question, toast: toast, window: Self.confirmWindow, completion: completion)
             return
@@ -147,7 +173,7 @@ final class AssistantToolbox {
             alert.messageText = question
             alert.addButton(withTitle: L("action.confirm"))
             alert.addButton(withTitle: L("action.cancel"))
-            completion(alert.runModal() == .alertFirstButtonReturn)
+            completion(alert.runModal() == .alertFirstButtonReturn ? .yes : .no)
         }
     }
 

@@ -457,7 +457,7 @@ final class BotCLITests: XCTestCase {
         try makeExternal("值班")
         XCTAssertEqual(cli().bot(["init", "开发"]).code, 0)
         XCTAssertEqual(cli(files: ["r.txt": "稍后在 /Users/x/a.txt 里补上"]).bot(["check-commitment", "开发", "--text-file", "r.txt", "--since", "0"]).stdout,
-                       "本地机器人，不查承诺和本机信息\n")
+                       "本地机器人，不查本机信息\n")
         let since = String(clock.timeIntervalSince1970)
         XCTAssertEqual(cli(files: ["r.txt": "判完了。等今晚 21:30 数据公布后再补上。"]).bot(["check-commitment", "值班", "--text-file", "r.txt", "--since", since]).stdout,
                        "没有本机信息\n", "承诺式的说法不再用关键词标")
