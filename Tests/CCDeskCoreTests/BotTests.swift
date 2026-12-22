@@ -575,6 +575,24 @@ final class BotCLITests: XCTestCase {
         XCTAssertTrue(cli().item(["show", "1"]).stdout.contains("等的事满足了"))
     }
 
+    func testTickLeavesWaitingWithDueOrCheckAlone() throws {
+        _ = cli().bot(["init", "助理"])
+        _ = cli(bot: "助理").item(["add", "--title", "12-25 后查测试报告"])
+        _ = cli(bot: "助理").item(["add", "--title", "等 MR 合并"])
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = TimeZone(identifier: "Asia/Shanghai")
+        f.dateFormat = "yyyy-MM-dd HH:mm"
+        let due = f.string(from: clock.addingTimeInterval(3 * 86400))
+        XCTAssertEqual(cli(bot: "助理").item(["wait", "1", "--reason", "等到 12-25", "--due", due]).code, 0)
+        _ = cli(bot: "助理").item(["wait", "2", "--reason", "等合并", "--check", "false"])
+        clock += 49 * 3600  // 两天后的下午（夜里不叫）
+        XCTAssertEqual(cli().bot(["tick", "--dry-run"]).stdout, "助理 #2 超过 24 小时没有动静：叫醒 助理 看进度\n",
+                       "#1 截止时间没到不叫；挂了检查的一天兜底一次")
+        clock += 2 * 86400
+        XCTAssertTrue(cli().bot(["tick", "--dry-run"]).stdout.contains("助理 #1 过了截止时间"))
+    }
+
     func testTickNudgeResetsWhenBotActs() throws {
         _ = cli().bot(["init", "值班"])
         try setWakeCommand("值班")

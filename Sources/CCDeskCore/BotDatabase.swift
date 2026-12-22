@@ -284,6 +284,21 @@ public final class BotDatabase {
         }
     }
 
+    /// 改截止时间（在等的单说清等到什么时候）。nil 是去掉。
+    @discardableResult
+    public func setDue(_ id: Int64, _ due: Date?, actor: String, asBot: String? = nil) throws -> BotItem {
+        try store.transaction {
+            _ = try ownedItem(id, asBot: asBot)
+            let t = now()
+            try store.run("UPDATE items SET due_at = ?, updated_at = ?, touched_at = ? WHERE id = ?",
+                          [due.map { .real($0.timeIntervalSince1970) } ?? .optionalText(nil), .real(t.timeIntervalSince1970),
+                           .real(t.timeIntervalSince1970), .int(id)])
+            try insertEvent(id, actor: actor, action: "due", detail: due.map { BotCLI.formatDate($0) } ?? "去掉", at: t)
+            guard let updated = itemInTransaction(id) else { throw BotItemError.notFound(id) }
+            return updated
+        }
+    }
+
     /// 派给别的机器人做（或改派）。派单的（item.bot）和现在的负责人都能派；派了就回到「进行中」，转手次数 +1。
     @discardableResult
     public func assign(_ id: Int64, to assignee: String?, actor: String, asBot: String? = nil) throws -> BotItem {

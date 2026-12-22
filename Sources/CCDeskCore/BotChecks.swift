@@ -91,9 +91,14 @@ public enum BotTick {
         var actions: [Action] = []
         for item in items where item.status == .open || item.status == .waiting {
             let overdue = item.dueAt.map { now > $0 } ?? false
-            let stale = now.timeIntervalSince(item.touchedAt) > staleAfter
+            // 在等、而且说清了等到什么时候（截止时间还没到）：到点再叫，中间不按「没动静」叫。
+            // 挂了检查命令的：检查满足会马上叫醒，这里只做每天一次的兜底（防检查命令坏了没人发现）。
+            if item.status == .waiting, let due = item.dueAt, due > now { continue }
+            let watched = item.status == .waiting && item.links.contains { $0.kind == "check" && $0.state != "met" }
+            let limit = watched ? max(staleAfter, 24 * 3600) : staleAfter
+            let stale = now.timeIntervalSince(item.touchedAt) > limit
             guard overdue || stale else { continue }
-            let why = overdue ? "过了截止时间" : "超过 \(Int(staleAfter / 3600)) 小时没有动静"
+            let why = overdue ? "过了截止时间" : "超过 \(Int(limit / 3600)) 小时没有动静"
             if let nudged = nudgedAt(item.id) {
                 if now.timeIntervalSince(nudged) > grace {
                     actions.append(.escalate(item.id, question: "#\(item.id)「\(item.title)」\(why)，叫醒复查后仍没有进展，请看一下"))

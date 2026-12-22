@@ -115,6 +115,10 @@ public struct BotCLI {
             case "wait":
                 guard let id = itemID(a) else { return fail("用法：ccdesk item wait <编号> --reason …", code: 2) }
                 var item = try db.setStatus(id, .waiting, actor: actor, asBot: currentBot, reason: a.value("--reason"))
+                if let raw = a.value("--due") {
+                    guard let due = Self.parseDate(raw) else { return fail("--due 要写成 'YYYY-MM-DD HH:MM'", code: 2) }
+                    item = try db.setDue(id, due, actor: actor, asBot: currentBot)
+                }
                 for check in a.all("--check") {
                     item = try db.link(id, BotItem.Link(kind: Self.checkKind, value: check), actor: actor, asBot: currentBot)
                 }
@@ -958,7 +962,8 @@ public struct BotCLI {
            ccdesk item list [--bot B] [--status open,waiting,…|--all] [--search WORDS] [--conversation KEY] [--cursor N] [--limit N] [--json]
            ccdesk item show N [--json]
            ccdesk item comment N --text …|--text-file F [--file PATH]…
-           ccdesk item wait N --reason … [--check '只读命令，退出码 0 = 等的事发生了']…   （每 5 分钟跑一次，满足就叫醒你）
+           ccdesk item wait N --reason … [--due 'YYYY-MM-DD HH:MM'] [--check '只读命令，退出码 0 = 等的事发生了']…
+                                           （--due：到点叫醒你，中间不打扰；--check：每 5 分钟跑一次，满足就叫醒你）
            ccdesk item ask N --question …   |   ccdesk item open N
            ccdesk item done N [--note 结论] [--force --reason …]   |   ccdesk item cancel N --reason …
            ccdesk item link N --pr|--worker|--url|--event|--check VALUE [--state open|merged|closed|done]

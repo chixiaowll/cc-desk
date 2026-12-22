@@ -58,6 +58,8 @@ public enum BotPreamble {
           命令行能查的直接写（`gh pr view 12 --json state -q .state | grep -q MERGED`）；要用 MCP 工具才能查的，交给小模型判断：
           `echo '用 deploy 的 get_publish 查发布单 <id>，publish.status 是 success 只输出 YES，否则只输出 NO' | claude -p --model claude-haiku-5-5 --allowedTools 'mcp__deploy__get_publish' | grep -q YES`
           命令只读、几十秒内能跑完；挂上前自己先跑一遍，确认现在的结果对（还没满足时退出码不是 0）。
+        - 等某个日子（比如「12-25 以后再查」）：`\(ccdesk) item wait <编号> --reason '…' --due 'YYYY-MM-DD HH:MM'`，到点叫醒你，中间不会每 4 小时来叫。
+          什么都没挂的在等单，每 4 小时叫你看一次进度。
 
         # 记忆（MEMORY.md）
         - 只记以后任何对话都用得上的：主人的规则、偏好、决定，踩过的坑，长期不变的事实。每条带日期（YYYY-MM-DD）。
