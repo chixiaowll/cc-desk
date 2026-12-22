@@ -997,6 +997,7 @@
 "slack.confirm.skipped" = "Ignored: marked as skipped in the inbox.";
 "slack.confirm.gone" = "This one was already handled; nothing was started.";
 "inbox.ai.asked.command" = "Handed over from Slack: follow the workflow in CLAUDE.md in the Dev Assistant folder, then report";
+"inbox.ai.owner" = "Owner";
 "settings.slack.command" = "Hand what you @-mention yourself with in Slack to AI";
 "settings.slack.command.note" = "Anything you say while @-mentioning yourself (for example “@me add a switch to the search API” in your own DM) opens a session (Opus 5.5) that does it, and an 👀 reaction shows it was picked up. It follows the workflow and limits written in CLAUDE.md in the Dev Assistant folder (which workflow to use and how far toward production it may go are set there); for anything not covered it only reads and works locally, and asks you before pushing or publishing. It talks to you in that message\u2019s thread (starting with 🤖); just keep talking in the thread. Sessions run in the “Dev Assistant” folder.";
 

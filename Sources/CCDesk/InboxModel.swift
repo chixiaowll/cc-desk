@@ -248,7 +248,10 @@ final class InboxModel: ObservableObject {
         let text = Inbox.message(response, for: item)
         if let bot = Self.botHandling(item) {
             awaiting[item.id] = true
-            wakeAssistant(item, text: text, bot: bot)
+            // 你的话（批准、指示、thread 里接着说的）算主人本人叫醒；别人在线程里又说的不算。
+            let fromOwner: Bool
+            if case .incoming = response { fromOwner = false } else { fromOwner = true }
+            wakeAssistant(item, text: text, bot: bot, fromOwner: fromOwner)
         } else if let terminal = terminal(for: item) {
             // 那个会话休眠 / 已结束了（终端里只剩 shell）：先接上，等它起来再把话发进去。
             if let model, let row = model.row(forTerminal: terminal.id), row.session.status == .ended {
@@ -333,7 +336,7 @@ final class InboxModel: ObservableObject {
 
     /// 后台叫醒助理：对话键 inbox:<条目 id>（同一线程 / 同一个人的消息是同一条，接着同一个会话）。
     /// 它跑完的结论回到这一条的对话里。回复是它用 slackeye / ccdesk inbox 发的，所以带 --replies-via-tool。
-    private func wakeAssistant(_ item: InboxItem, text: String, bot: String = InboxModel.assistantName) {
+    private func wakeAssistant(_ item: InboxItem, text: String, bot: String = InboxModel.assistantName, fromOwner: Bool = false) {
         guard let home = Self.botHome(bot) else {
             agentReplied(item.id, text: L("inbox.ai.assistant.missing"), failed: true)
             return
@@ -349,7 +352,11 @@ final class InboxModel: ObservableObject {
         var args = ["bot", "wake", bot, "--key", "inbox:" + item.id, "--source", (item.platform ?? "inbox").lowercased(),
                     "--text-file", file.path, "--replies-via-tool"]
         if let link = item.link { args += ["--source-url", link] }
-        if let sender = item.sender { args += ["--from-name", sender] }
+        if fromOwner {
+            args += ["--from", BotCLI.ownerFrom, "--from-name", L("inbox.ai.owner")]
+        } else if let sender = item.sender {
+            args += ["--from-name", sender]
+        }
         let cli = CLICommand.binDirectory.appendingPathComponent("ccdesk").path
         let id = item.id
         // 不点表情（12-18 主人：开始的 👀、做完的 ✅ 都去掉）。
@@ -433,7 +440,7 @@ final class InboxModel: ObservableObject {
             handedOff[item.id] = Date()
             awaiting[item.id] = true
             addMessage(InboxMessage(itemID: item.id, role: .you, text: L("inbox.ai.asked.bot", bot)))
-            wakeAssistant(owned, text: prompt, bot: bot)
+            wakeAssistant(owned, text: prompt, bot: bot, fromOwner: true)
             AssistantDiag.log("inbox: handed command \(item.id) to bot \(bot)")
             return
         }
@@ -451,7 +458,7 @@ final class InboxModel: ObservableObject {
             addMessage(InboxMessage(itemID: item.id, role: .you,
                                     text: request == .draft ? L("inbox.ai.asked.draft")
                                         : request == .command ? L("inbox.ai.asked.command") : L("inbox.ai.asked.auto")))
-            wakeAssistant(owned, text: prompt)
+            wakeAssistant(owned, text: prompt, fromOwner: request == .command)
             AssistantDiag.log("inbox: asked assistant bot to \(request) \(item.id)")
             return
         }

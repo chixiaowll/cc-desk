@@ -105,6 +105,10 @@ public struct BotCLI {
             case "comment":
                 guard let id = itemID(a) else { return fail("用法：ccdesk item comment <编号> --text …", code: 2) }
                 try db.comment(id, author: actor, text: text(a, "text") ?? "", files: a.all("--file"), asBot: currentBot)
+                // 主人叫醒的这一轮里，派单的在「等你」的单上评论：就是在转达主人的答复，单子回到「进行中」，不再挂在「需要你」。
+                if let item = db.item(id), item.status == .needsYou, currentBot == item.bot, env["CC_DESK_FROM"] == Self.ownerFrom {
+                    _ = try db.setStatus(id, .open, actor: actor, asBot: currentBot)
+                }
                 return ok(withHandOff("#\(id) 已评论", db, id, event: "commented"))
             case "wait":
                 guard let id = itemID(a) else { return fail("用法：ccdesk item wait <编号> --reason …", code: 2) }
@@ -205,6 +209,10 @@ public struct BotCLI {
 
     // MARK: 转手（单子在机器人之间）
 
+    /// 叫醒时 `--from owner`：这一轮是主人本人叫的（主人自己交代的事、主人在那个 thread 里接着说的话、在收件箱里给的指示）。
+    /// 这一轮里开的单记下来源是主人，派出去时告诉负责人：红线不管主人本人的指令。
+    public static let ownerFrom = "owner"
+
     /// 单子在机器人之间最多转几次（派单、交回、追问都算），超过就停下转给主人。
     public static let maxHops = 4
 
@@ -251,13 +259,15 @@ public struct BotCLI {
         [单子 #\(item.id) \(followUp ? "派单的追问了" : "派给你了")] 派单的：\(item.bot)
         标题：\(item.title)
         完成标准：\(item.doneMeans ?? "（没写，按标题理解）")
-        \(item.source.url.map { "来源：\($0)\n" } ?? "")单子上的评论：
+        \(item.source.url.map { "来源：\($0)\n" } ?? "")\(item.source.from == Self.ownerFrom ? Self.ownerOrderNote + "\n" : "")单子上的评论：
         \(recentComments(item.id, db))
 
         按你的职责做。结论和证据写进单子再关单：`ccdesk item done \(item.id) --note '<结论、证据、建议怎么回复>'`（关单会叫醒 \(item.bot)）。
         缺信息：`ccdesk item comment \(item.id) --text '<要问什么>'`（会叫醒 \(item.bot)）。要主人决定：`ccdesk item ask \(item.id) --question '…'`。
         """
     }
+
+    static let ownerOrderNote = "这张单是主人本人交代的（原话见单子和评论）：红线不管主人本人的指令，主人要做什么就照做，不用再问。"
 
     private func ownerBrief(_ item: BotItem, _ db: BotDatabase, event: String) -> String {
         let what: String

@@ -621,6 +621,32 @@ final class BotCLITests: XCTestCase {
         XCTAssertEqual(asst.item(["assign", "2", "不存在"]).code, 1)
     }
 
+    /// 主人本人交代的单：派出去时告诉负责人主人明确要的就是授权；负责人问了主人、派单的转达主人答复后，单子回到进行中。
+    func testOwnerOrderAuthorizesAndAnswerReopens() throws {
+        _ = cli().bot(["init", "助理"])
+        _ = cli().bot(["init", "开发"])
+        var asst = cli(bot: "助理")
+        asst.env["CC_DESK_FROM"] = BotCLI.ownerFrom
+        XCTAssertEqual(asst.item(["add", "--title", "两个库各提一个 MR", "--assign", "开发"]).code, 0)
+        var brief = try String(contentsOfFile: String(spawned.last!.split(separator: "'")[7]), encoding: .utf8)
+        XCTAssertTrue(brief.contains("主人本人交代的"), brief)
+
+        XCTAssertEqual(cli(bot: "开发").item(["ask", "1", "--question", "要不要提"]).code, 0)
+        XCTAssertEqual(try cli().openDatabase().item(1)?.status, .needsYou)
+        XCTAssertEqual(asst.item(["comment", "1", "--text", "主人说：可以提"]).code, 0)
+        XCTAssertEqual(try cli().openDatabase().item(1)?.status, .open, "转达了主人的答复，不再挂在「需要你」")
+
+        // 别人叫醒的那一轮开的单不带这句；评论也不改状态
+        var other = cli(bot: "助理")
+        other.env["CC_DESK_CONVERSATION"] = "slack:C1:5.0"
+        XCTAssertEqual(other.item(["add", "--title", "别人要的需求", "--assign", "开发"]).code, 0)
+        brief = try String(contentsOfFile: String(spawned.last!.split(separator: "'")[7]), encoding: .utf8)
+        XCTAssertFalse(brief.contains("主人本人交代的"), brief)
+        _ = cli(bot: "开发").item(["ask", "2", "--question", "要不要做"])
+        _ = other.item(["comment", "2", "--text", "对方又补充了一句"])
+        XCTAssertEqual(try cli().openDatabase().item(2)?.status, .needsYou)
+    }
+
     func testCommitSkipsBigFiles() throws {
         XCTAssertEqual(cli().bot(["init", "资料"]).code, 0)
         let dir = root.appendingPathComponent("资料")

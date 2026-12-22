@@ -997,6 +997,7 @@
 "slack.confirm.skipped" = "已忽略这一条，收件箱里标成了「已忽略」。";
 "slack.confirm.gone" = "这一条已经处理过了，没有再启动。";
 "inbox.ai.asked.command" = "从 Slack 交代：按「开发助手」目录 CLAUDE.md 里的流程做，做完汇报";
+"inbox.ai.owner" = "主人";
 "settings.slack.command" = "在 Slack 里 @自己 交代的事交给 AI 去做";
 "settings.slack.command.note" = "你在任何地方 @自己 说的一句话（例如在自己的私信里「@我 给搜索接口加个开关」）会开一个会话（Opus 5.5）去做，原消息上点个 👀 表示收到了。它按「开发助手」目录里 CLAUDE.md 写的流程和红线做（用什么开发流程、最多走到哪个环境，都写在那里）；没写到的只做只读查询和本地改动，要推送或发布会先问你。它在那条消息的 thread 里跟你沟通（以 🤖 开头），你在 thread 里接着说就行。会话开在「开发助手」目录。";
 
