@@ -108,7 +108,6 @@ public struct BotCLI {
                 // 主人叫醒的这一轮里，派单的在「等你」的单上评论：就是在转达主人的答复，单子回到「进行中」，不再挂在「需要你」。
                 if let item = db.item(id), item.status == .needsYou, currentBot == item.bot, env["CC_DESK_FROM"] == Self.ownerFrom {
                     _ = try db.setStatus(id, .open, actor: actor, asBot: currentBot)
-                    try db.resetHops(id)  // 主人答复过了，后面是新一轮，不算机器人之间来回
                 }
                 return ok(withHandOff("#\(id) 已评论", db, id, event: "commented"))
             case "wait":
@@ -214,9 +213,6 @@ public struct BotCLI {
     /// 这一轮里开的单记下来源是主人，派出去时告诉负责人：红线不管主人本人的指令。
     public static let ownerFrom = "owner"
 
-    /// 单子在机器人之间最多转几次（派单、交回、追问都算），超过就停下转给主人。
-    public static let maxHops = 6
-
     private func checkAssignee(_ to: String) -> String? {
         guard (try? BotHome.named(to, root: root)) != nil else { return "没有这个机器人：\(to)" }
         if to == currentBot { return "不用派给自己" }
@@ -227,7 +223,7 @@ public struct BotCLI {
     /// - 派单：叫醒负责人，对话键 item:编号（同一张单一直是同一个会话）；
     /// - 负责人评论 / 做完 / 取消 / 在等 / 问主人：叫醒派单的，回到它原来的对话（比如那个 Slack 线程）；
     /// - 派单的在单上评论（追问）：叫醒负责人。
-    /// 主人在命令行里改不叫醒谁（App 里回答「等你」另有处理）。转手超过上限就停下，单子转「等你」。
+    /// 主人在命令行里改不叫醒谁（App 里回答「等你」另有处理）。
     func withHandOff(_ line: String, _ db: BotDatabase, _ id: Int64, event: String) -> String {
         guard let item = db.item(id), let me = currentBot, let assignee = item.assignee else { return line }
         let target: String, key: String, brief: String
@@ -240,14 +236,7 @@ public struct BotCLI {
         } else {
             return line
         }
-        // 单子已经关了（做完、取消，或者主人先关了）：这是收尾的汇报，照样送到，不再转「等你」。
-        let final = event == "done" || event == "canceled" || item.status.isClosed
-        let hops = event == "assigned" ? (item.hops ?? 1) : ((try? db.bumpHops(id)) ?? 0)
-        if hops > Self.maxHops && !final {
-            let q = "这张单在 \(item.bot) 和 \(assignee) 之间已经转了 \(hops - 1) 次还没结束，需要你看一下怎么办"
-            _ = try? db.setStatus(id, .needsYou, actor: "system", question: q)
-            return line + "\n转了 \(hops - 1) 次还没结束，停下了，单子转给主人"
-        }
+        if event != "assigned" { _ = try? db.bumpHops(id) }  // 只记次数看个热闹，不拦；防空转靠每个机器人每小时的叫醒上限
         return wakeLater(target, key: key, text: brief, itemID: id) ? line + "\n已叫醒 \(target)" : line + "\n叫醒 \(target) 没成功"
     }
 
@@ -903,7 +892,7 @@ public struct BotCLI {
     usage: ccdesk item add --title T [--bot B] [--done-means …] [--status open|waiting|needs_you] [--reason …] [--question …]
                            [--due 'YYYY-MM-DD HH:MM'] [--dedupe KEY] [--tag …] [--pr|--worker|--url|--event …]
                            [--source … --source-url … --conversation … --from …] [--assign BOT] [--note …] [--json]
-           ccdesk item assign N BOT        派给别的机器人（叫醒它；它评论 / 做完会叫醒你；来回最多 6 次）
+           ccdesk item assign N BOT        派给别的机器人（叫醒它；它评论 / 做完会叫醒你）
            ccdesk item list [--bot B] [--status open,waiting,…|--all] [--search WORDS] [--conversation KEY] [--cursor N] [--limit N] [--json]
            ccdesk item show N [--json]
            ccdesk item comment N --text …|--text-file F [--file PATH]…

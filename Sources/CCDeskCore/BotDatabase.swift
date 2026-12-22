@@ -307,11 +307,6 @@ public final class BotDatabase {
         return Int((try? store.query("SELECT COALESCE(hops, 0) FROM items WHERE id = ?", [.int(id)]) { $0.int(0) })?.first ?? 0)
     }
 
-    /// 主人介入过（答复了「等你」）：转手次数清回 1。
-    public func resetHops(_ id: Int64) throws {
-        try store.run("UPDATE items SET hops = 1 WHERE id = ?", [.int(id)])
-    }
-
     /// tick 叫醒过一次（记下时间，下一轮还没动静就转「等你」）。定期看进度不算机器人之间来回，转手次数清回 1。
     public func markNudged(_ id: Int64, detail: String) throws {
         try store.transaction {

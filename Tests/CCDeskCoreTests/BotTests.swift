@@ -622,8 +622,8 @@ final class BotCLITests: XCTestCase {
             let who = i % 2 == 0 ? cli(bot: "查问题") : asst
             out = who.item(["comment", "2", "--text", "第 \(i) 轮"])
         }
-        XCTAssertTrue(out.stdout.contains("停下了"), out.stdout)
-        XCTAssertEqual(try cli().openDatabase().item(2)?.status, .needsYou)
+        XCTAssertTrue(out.stdout.contains("已叫醒"), "来回多少次都照常转，不拦")
+        XCTAssertEqual(try cli().openDatabase().item(2)?.status, .open)
         XCTAssertEqual(cli(bot: "值班").item(["comment", "2", "--text", "x"]).code, 1, "别的机器人改不了")
         XCTAssertEqual(asst.item(["assign", "2", "不存在"]).code, 1)
     }
