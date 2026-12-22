@@ -217,7 +217,8 @@ public struct BotServiceManager {
 /// 跑一个短命令拿输出（launchctl、git）。输出写临时文件、等进程结束再读，不用管道读到 EOF：
 /// App 里别的线程同时起的常驻进程（tmux、slackeye）可能继承管道的写端，EOF 就永远不来，会一直卡住。
 public enum BotProcess {
-    public static func run(_ executable: String, _ args: [String], cwd: URL?) -> (Int32, String) {
+    /// timeout：超时就结束整个进程，退出码记 124（同 coreutils 的 timeout）。
+    public static func run(_ executable: String, _ args: [String], cwd: URL?, timeout: TimeInterval? = nil) -> (Int32, String) {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("ccdesk-run-\(UUID().uuidString).out")
         guard FileManager.default.createFile(atPath: url.path, contents: nil),
               let handle = try? FileHandle(forWritingTo: url) else { return (127, "建不了临时文件") }
@@ -230,9 +231,18 @@ public enum BotProcess {
         p.standardError = handle
         p.standardInput = FileHandle.nullDevice
         do { try p.run() } catch { try? handle.close(); return (127, "\(error)") }
+        var timedOut = false
+        if let timeout {
+            let done = DispatchSemaphore(value: 0)
+            p.terminationHandler = { _ in done.signal() }
+            if p.isRunning, done.wait(timeout: .now() + timeout) == .timedOut {
+                timedOut = true
+                p.terminate()
+            }
+        }
         p.waitUntilExit()
         try? handle.close()
         let data = (try? Data(contentsOf: url)) ?? Data()
-        return (p.terminationStatus, String(decoding: data, as: UTF8.self))
+        return (timedOut ? 124 : p.terminationStatus, String(decoding: data, as: UTF8.self))
     }
 }

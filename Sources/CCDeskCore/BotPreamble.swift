@@ -22,7 +22,8 @@ public enum BotPreamble {
         - 确实要以后跟进的（比如等结果出来），自己开一张单记下，系统会按时叫醒你；这是内部提醒，回复里不向对方许诺：
           `\(ccdesk) item add --title '<要跟进的事>' --done-means '<怎样算做完>' [--dedupe '<去重键>'] [--due '<YYYY-MM-DD HH:MM>']`
           同一件事用同一个去重键，重复开会自动并到已有的那张。
-        - 推进了就评论：`\(ccdesk) item comment <n> --text '...'`；在等别的事：`\(ccdesk) item wait <n> --reason '...'`；
+        - 推进了就评论：`\(ccdesk) item comment <n> --text '...'`；在等别的事：`\(ccdesk) item wait <n> --reason '...' --check '<只读检查命令>'`
+          （检查命令每 5 分钟跑一次，退出码 0 = 等的事发生了，会马上叫醒你；写法见下面「等外部的事」）；
           要主人拍板：`\(ccdesk) item ask <n> --question '...'`（会进主人的「需要你」）。
         - 做完：`\(ccdesk) item done <n>`；不做了：`\(ccdesk) item cancel <n> --reason '...'`。你只能动自己的单。
         - 看单：`\(ccdesk) item list`、`\(ccdesk) item show <n>`。
@@ -51,7 +52,12 @@ public enum BotPreamble {
           `\(ccdesk) item add --title '<要跟进的事>' --done-means '<怎样算做完>' [--dedupe '<去重键>'] [--due '<YYYY-MM-DD HH:MM>']`
           同一件事用同一个去重键，重复开会自动并到已有的那张。
         - 要别的机器人做（比如查问题、改代码）：开单时加 `--assign <机器人名>`，它会被叫醒；它评论或做完会叫醒你，回到你现在这个对话。
-          你在那张单上评论（追问）会再叫醒它。来回超过 4 次会停下转给主人。派给你的单，做完用 `\(ccdesk) item done <编号> --note '<结论>'`。
+          你在那张单上评论（追问）会再叫醒它。派给你的单，做完用 `\(ccdesk) item done <编号> --note '<结论>'`。
+        - 等外部的事（审批、发布、CI、MR 合并、对方回复）：别只写个截止时间干等，在单上挂一条只读检查命令，
+          `\(ccdesk) item wait <编号> --reason '<等什么>' --check '<命令>'`。系统每 5 分钟跑一次，退出码 0 就马上叫醒你接着做。
+          命令行能查的直接写（`gh pr view 12 --json state -q .state | grep -q MERGED`）；要用 MCP 工具才能查的，交给小模型判断：
+          `echo '用 deploy 的 get_publish 查发布单 <id>，publish.status 是 success 只输出 YES，否则只输出 NO' | claude -p --model claude-haiku-5-5 --allowedTools 'mcp__deploy__get_publish' | grep -q YES`
+          命令只读、几十秒内能跑完；挂上前自己先跑一遍，确认现在的结果对（还没满足时退出码不是 0）。
 
         # 记忆（MEMORY.md）
         - 只记以后任何对话都用得上的：主人的规则、偏好、决定，踩过的坑，长期不变的事实。每条带日期（YYYY-MM-DD）。

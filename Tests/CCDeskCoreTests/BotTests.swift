@@ -548,6 +548,33 @@ final class BotCLITests: XCTestCase {
         XCTAssertEqual(cli().bot(["tick"]).stdout, "")
     }
 
+    func testWatchRunsChecksAndWakesWhenMet() throws {
+        _ = cli().bot(["init", "开发"])
+        _ = cli(bot: "开发").item(["add", "--title", "等发布单审批后发布"])
+        _ = cli(bot: "开发").item(["wait", "1", "--reason", "等审批", "--check", "check-publish p1"])
+        var ran: [String] = []
+        var met = false
+        func watcher() -> BotCLI {
+            var c = cli()
+            c.runCheck = { cmd, _ in ran.append(cmd); return met ? (0, "YES") : (1, "NO") }
+            return c
+        }
+        XCTAssertEqual(watcher().bot(["watch", "--dry-run"]).stdout, "开发 #1 检查：check-publish p1\n")
+        XCTAssertTrue(ran.isEmpty, "dry-run 不跑")
+        XCTAssertEqual(watcher().bot(["watch"]).stdout, "", "没满足：什么都不做")
+        XCTAssertEqual(ran, ["check-publish p1"])
+        XCTAssertTrue(spawned.isEmpty)
+
+        met = true
+        XCTAssertEqual(watcher().bot(["watch"]).stdout, "开发 #1 检查满足：叫醒 开发\n")
+        XCTAssertTrue(spawned.last?.contains("bot wake '开发' --key 'slack:C1:1.0'") ?? false, spawned.last ?? "")
+        let brief = try String(contentsOfFile: String(spawned.last!.split(separator: "'")[7]), encoding: .utf8)
+        XCTAssertTrue(brief.contains("等的事满足了") && brief.contains("YES"), brief)
+        XCTAssertEqual(watcher().bot(["watch"]).stdout, "", "满足过的不再跑")
+        XCTAssertEqual(ran.count, 2)
+        XCTAssertTrue(cli().item(["show", "1"]).stdout.contains("等的事满足了"))
+    }
+
     func testTickNudgeResetsWhenBotActs() throws {
         _ = cli().bot(["init", "值班"])
         try setWakeCommand("值班")

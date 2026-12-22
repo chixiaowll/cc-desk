@@ -21,6 +21,8 @@ public struct BotCLI {
     public var spawn: (_ command: String, _ cwd: URL?) -> Bool
     /// 常驻 / 定时任务（launchd）。测试里换成假的。
     public var services = BotServiceManager()
+    /// 跑单子上的检查命令（`item wait --check`）：zsh 登录 shell，限时。返回退出码和输出。测试里换成假的。
+    public var runCheck: (_ command: String, _ cwd: URL?) -> (code: Int32, output: String) = BotCLI.runCheckDefault
 
     public init(env: [String: String] = ProcessInfo.processInfo.environment,
                 root: URL? = nil,
@@ -112,7 +114,10 @@ public struct BotCLI {
                 return ok(withHandOff("#\(id) 已评论", db, id, event: "commented"))
             case "wait":
                 guard let id = itemID(a) else { return fail("用法：ccdesk item wait <编号> --reason …", code: 2) }
-                let item = try db.setStatus(id, .waiting, actor: actor, asBot: currentBot, reason: a.value("--reason"))
+                var item = try db.setStatus(id, .waiting, actor: actor, asBot: currentBot, reason: a.value("--reason"))
+                for check in a.all("--check") {
+                    item = try db.link(id, BotItem.Link(kind: Self.checkKind, value: check), actor: actor, asBot: currentBot)
+                }
                 return ok(withHandOff(BotPreamble.itemLine(item), db, id, event: "waiting"))
             case "ask":
                 guard let id = itemID(a) else { return fail("用法：ccdesk item ask <编号> --question …", code: 2) }
@@ -142,15 +147,15 @@ public struct BotCLI {
                 let item = try db.assign(id, to: to, actor: actor, asBot: currentBot)
                 return ok(withHandOff("#\(id) 派给 \(to)", db, item.id, event: "assigned"))
             case "link":
-                guard let id = itemID(a) else { return fail("用法：ccdesk item link <编号> --pr|--worker|--url|--event <值> [--state …]", code: 2) }
+                guard let id = itemID(a) else { return fail("用法：ccdesk item link <编号> --pr|--worker|--url|--event|--check <值> [--state …]", code: 2) }
                 var last: BotItem?
-                for kind in ["pr", "worker", "url", "event"] {
+                for kind in ["pr", "worker", "url", "event", Self.checkKind] {
                     for value in a.all("--\(kind)") {
                         last = try db.link(id, BotItem.Link(kind: kind, value: value, state: a.value("--state")),
                                            actor: actor, asBot: currentBot)
                     }
                 }
-                guard let item = last else { return fail("要给出 --pr / --worker / --url / --event 之一", code: 2) }
+                guard let item = last else { return fail("要给出 --pr / --worker / --url / --event / --check 之一", code: 2) }
                 return ok("#\(item.id) 关联：" + item.links.map { "\($0.kind) \($0.value)\($0.state.map { "（\($0)）" } ?? "")" }.joined(separator: "、"))
             case "-h", "--help", "help":
                 return ok(Self.itemUsage)
@@ -368,6 +373,7 @@ public struct BotCLI {
         case "check-commitment": return withBot(a) { botCheckCommitment($0, a) }
         case "commit": return withBot(a) { botCommit($0, message: a.value("--message") ?? "更新") }
         case "tick": return botTick(a)
+        case "watch": return botWatch(a)
         case "export": return withBot(a) { botExport($0) }
         case "mode": return withBot(a) { botMode($0, a) }
         case "wake": return botWake(a)
@@ -616,6 +622,57 @@ public struct BotCLI {
     }
 
     private func isAlive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 || errno == EPERM }
+
+    /// 单子上的检查命令（关联 kind = check）：退出码 0 表示等的事已经发生。
+    public static let checkKind = "check"
+    public static let checkMet = "met"
+
+    /// 跑一遍没满足的检查命令（每 5 分钟由后台任务调）：满足了就记一笔、叫醒管这张单的会话接着做。
+    /// 不分白天夜里：等的事真发生了就该接着做。正在跑的对话跳过，下一轮再看。
+    private func botWatch(_ a: Args) -> Output {
+        let db: BotDatabase
+        do { db = try openDatabase() } catch { return fail("打不开机器人数据库：\(error)") }
+        var bots = BotHome.all(root: root).bots
+        if let only = a.value("--bot") { bots = bots.filter { $0.name == only } }
+        let busy = db.activeConversations(alive: isAlive)
+        var lines: [String] = []
+        for home in bots {
+            let items = db.items(.init(bot: home.name, statuses: [.open, .waiting, .needsYou], limit: 500))
+            for item in items {
+                let target = item.assignee ?? item.bot
+                let key = item.assignee != nil ? "item:\(item.id)" : (item.source.conversation ?? "item:\(item.id)")
+                if busy.contains(key) { continue }
+                for check in item.links where check.kind == Self.checkKind && check.state != Self.checkMet {
+                    if a.has("--dry-run") { lines.append("\(home.name) #\(item.id) 检查：\(check.value)"); continue }
+                    let dir = ((try? BotHome.named(target, root: root)) ?? nil)?.directory ?? home.directory
+                    let (code, output) = runCheck(check.value, dir)
+                    guard code == 0 else { continue }
+                    let tail = String(output.trimmingCharacters(in: .whitespacesAndNewlines).suffix(500))
+                    _ = try? db.link(item.id, BotItem.Link(kind: Self.checkKind, value: check.value, state: Self.checkMet), actor: "system")
+                    try? db.comment(item.id, author: "system", text: "等的事满足了（检查命令退出码 0）：\(check.value)" + (tail.isEmpty ? "" : "\n输出：\(tail)"))
+                    let started = wakeLater(target, key: key, text: checkMetBrief(item, db, check: check.value, output: tail), itemID: item.id)
+                    lines.append("\(home.name) #\(item.id) 检查满足：叫醒 \(target)\(started ? "" : "（没起来）")")
+                    break
+                }
+            }
+        }
+        return ok(lines.isEmpty ? "" : lines.joined(separator: "\n"))
+    }
+
+    func checkMetBrief(_ item: BotItem, _ db: BotDatabase, check: String, output: String) -> String {
+        """
+        [单子 #\(item.id) 等的事满足了] 检查命令通过了，接着做，不用再等到截止时间。
+        标题：\(item.title)
+        完成标准：\(item.doneMeans ?? "（没写，按标题理解）")
+        检查命令：\(check)
+        输出：\(output.isEmpty ? "（无）" : output)
+        单子上的评论：
+        \(recentComments(item.id, db))
+
+        先去原系统确认一下现在的状态，再接着做剩下的；做完 `ccdesk item done \(item.id) --note '<结论>'`，
+        还要再等别的就 `ccdesk item wait \(item.id) --reason '…' --check '<新的检查命令>'`。
+        """
+    }
 
     /// 定期看进度：交回管这张单的会话。负责人评论会叫醒派单的，由它把进度转给主人或对方。
     func progressBrief(_ item: BotItem, _ db: BotDatabase, reason: String) -> String {
@@ -877,6 +934,11 @@ public struct BotCLI {
         return (code, out)
     }
 
+    public static func runCheckDefault(_ command: String, _ cwd: URL?) -> (code: Int32, output: String) {
+        let (code, out) = BotProcess.run("/bin/zsh", ["-lc", command], cwd: cwd, timeout: 180)
+        return (code, out)
+    }
+
     public static func spawnDefault(_ command: String, _ cwd: URL?) -> Bool {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/sh")
@@ -896,9 +958,10 @@ public struct BotCLI {
            ccdesk item list [--bot B] [--status open,waiting,…|--all] [--search WORDS] [--conversation KEY] [--cursor N] [--limit N] [--json]
            ccdesk item show N [--json]
            ccdesk item comment N --text …|--text-file F [--file PATH]…
-           ccdesk item wait N --reason …   |   ccdesk item ask N --question …   |   ccdesk item open N
+           ccdesk item wait N --reason … [--check '只读命令，退出码 0 = 等的事发生了']…   （每 5 分钟跑一次，满足就叫醒你）
+           ccdesk item ask N --question …   |   ccdesk item open N
            ccdesk item done N [--note 结论] [--force --reason …]   |   ccdesk item cancel N --reason …
-           ccdesk item link N --pr|--worker|--url|--event VALUE [--state open|merged|closed|done]
+           ccdesk item link N --pr|--worker|--url|--event|--check VALUE [--state open|merged|closed|done]
     """
 
     public static let botUsage = """
@@ -909,6 +972,7 @@ public struct BotCLI {
            ccdesk bot check-commitment NAME --text-file F --since T --key KEY [--source-url U --from U]
            ccdesk bot commit NAME [--message M]
            ccdesk bot tick [--bot NAME] [--dry-run]          （顺带每天把单子备份进家目录 ledger/items.jsonl）
+           ccdesk bot watch [--bot NAME] [--dry-run]         （跑单子上的检查命令，满足了叫醒管这张单的）
            ccdesk bot export NAME
            ccdesk bot wake NAME --key KEY --text|--text-file … [--source … --from … --stream]   （文本里的 {{date}} 等占位按今天替换）
            ccdesk bot service NAME [status|sync|restart SVC|remove]
