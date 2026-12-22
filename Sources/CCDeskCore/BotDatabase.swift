@@ -307,11 +307,16 @@ public final class BotDatabase {
         return Int((try? store.query("SELECT COALESCE(hops, 0) FROM items WHERE id = ?", [.int(id)]) { $0.int(0) })?.first ?? 0)
     }
 
-    /// tick 叫醒过一次（记下时间，下一轮还没动静就转「等你」）。
+    /// 主人介入过（答复了「等你」）：转手次数清回 1。
+    public func resetHops(_ id: Int64) throws {
+        try store.run("UPDATE items SET hops = 1 WHERE id = ?", [.int(id)])
+    }
+
+    /// tick 叫醒过一次（记下时间，下一轮还没动静就转「等你」）。定期看进度不算机器人之间来回，转手次数清回 1。
     public func markNudged(_ id: Int64, detail: String) throws {
         try store.transaction {
             let t = now()
-            try store.run("UPDATE items SET nudged_at = ? WHERE id = ?", [.real(t.timeIntervalSince1970), .int(id)])
+            try store.run("UPDATE items SET nudged_at = ?, hops = 1 WHERE id = ?", [.real(t.timeIntervalSince1970), .int(id)])
             try insertEvent(id, actor: "system", action: "nudged", detail: detail, at: t)
         }
     }
@@ -344,6 +349,14 @@ public final class BotDatabase {
             SELECT id, bot, conversation, started_at, ended_at, status, summary, pid FROM bot_runs
             WHERE bot = ? ORDER BY id DESC LIMIT ?
             """, [.text(bot), .int(Int64(limit))], map: Self.run)) ?? []
+    }
+
+    /// 正在跑的对话（还没结束、进程还活着，最近一天开始的）。tick 不去叫醒正在干活的。
+    public func activeConversations(alive: (Int32) -> Bool) -> Set<String> {
+        let since = now().timeIntervalSince1970 - 86400
+        let rows = (try? store.query("SELECT conversation, pid FROM bot_runs WHERE ended_at IS NULL AND started_at > ? AND pid IS NOT NULL",
+                                     [.real(since)]) { r in (r.text(0), Int32(truncatingIfNeeded: r.int(1))) }) ?? []
+        return Set(rows.filter { alive($0.1) }.compactMap(\.0))
     }
 
     /// 所有机器人里还没结束、进程还活着的运行数（运行器限全局并发用）。只看最近一天开始的。

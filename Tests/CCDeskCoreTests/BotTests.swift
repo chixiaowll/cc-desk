@@ -380,8 +380,8 @@ final class BotTickTests: XCTestCase {
         let items = [item(1, .open, touched: 25), item(2, .open, touched: 1), item(3, .waiting, touched: 1, due: now.addingTimeInterval(-60)),
                      item(4, .needsYou, touched: 100), item(5, .waiting, touched: 30)]
         let actions = BotTick.plan(items: items, nudgedAt: { _ in nil }, now: now)
-        XCTAssertEqual(actions, [.nudge(1, reason: "超过 24 小时没有动静"), .nudge(3, reason: "过了截止时间"),
-                                 .nudge(5, reason: "超过 24 小时没有动静")])
+        XCTAssertEqual(actions, [.nudge(1, reason: "超过 4 小时没有动静"), .nudge(3, reason: "过了截止时间"),
+                                 .nudge(5, reason: "超过 4 小时没有动静")])
     }
 
     func testEscalateAfterGrace() {
@@ -529,16 +529,23 @@ final class BotCLITests: XCTestCase {
         clock += 25 * 3600
 
         XCTAssertEqual(cli().bot(["tick", "--dry-run"]).stdout,
-                       "值守 #2 超过 24 小时没有动静：没配叫醒命令，转「等你」\n值班 #1 超过 24 小时没有动静：叫醒复查\n")
+                       "值守 #2 超过 4 小时没有动静：叫醒 值守 看进度\n值班 #1 超过 4 小时没有动静：叫醒复查\n")
         XCTAssertTrue(spawned.isEmpty, "dry-run 不执行")
         _ = cli().bot(["tick"])
-        XCTAssertEqual(spawned, ["python3 job.py item 1 --bot 值班"])
-        XCTAssertTrue(cli().item(["show", "2"]).stdout.contains("[等你]"))
+        XCTAssertEqual(spawned.count, 2)
+        XCTAssertTrue(spawned[0].contains("bot wake '值守' --key 'slack:C1:1.0'"), "没配叫醒命令：回到这张单原来的对话看进度")
+        let brief = try String(contentsOfFile: String(spawned[0].split(separator: "'")[7]), encoding: .utf8)
+        XCTAssertTrue(brief.contains("定期看进度") && brief.contains("回复小王"), brief)
+        XCTAssertEqual(spawned[1], "python3 job.py item 1 --bot 值班")
         XCTAssertEqual(cli().bot(["tick"]).stdout, "", "宽限期内不重复叫")
 
         clock += 3 * 3600
-        XCTAssertEqual(cli().bot(["tick"]).stdout, "值班 #1：复查后仍没有进展，转「等你」\n")
-        XCTAssertEqual(spawned.count, 1)
+        XCTAssertEqual(cli().bot(["tick"]).stdout, "值守 #2：复查后仍没有进展，转「等你」\n值班 #1：复查后仍没有进展，转「等你」\n")
+        XCTAssertEqual(spawned.count, 2)
+
+        _ = cli().item(["open", "1"])
+        clock += 9 * 3600  // 次日 02:46：夜里不叫
+        XCTAssertEqual(cli().bot(["tick"]).stdout, "")
     }
 
     func testTickNudgeResetsWhenBotActs() throws {
@@ -611,7 +618,7 @@ final class BotCLITests: XCTestCase {
         XCTAssertTrue(spawned.last?.contains("bot wake '助理' --key 'slack:C1:9.0'") ?? false, "做完叫醒派单的，回到原来的线程")
 
         _ = asst.item(["add", "--title", "又一件", "--assign", "查问题"])
-        for i in 0..<5 {
+        for i in 0..<7 {
             let who = i % 2 == 0 ? cli(bot: "查问题") : asst
             out = who.item(["comment", "2", "--text", "第 \(i) 轮"])
         }
@@ -635,6 +642,11 @@ final class BotCLITests: XCTestCase {
         XCTAssertEqual(try cli().openDatabase().item(1)?.status, .needsYou)
         XCTAssertEqual(asst.item(["comment", "1", "--text", "主人说：可以提"]).code, 0)
         XCTAssertEqual(try cli().openDatabase().item(1)?.status, .open, "转达了主人的答复，不再挂在「需要你」")
+        // 主人先在 App 里把单关了，负责人随后交回的汇报照样送到派单的（不因转手次数被拦下）
+        _ = cli().item(["done", "1"])
+        for _ in 0..<8 { _ = cli(bot: "开发").item(["comment", "1", "--text", "两个 MR 都提好了"]) }
+        XCTAssertTrue(spawned.last?.contains("bot wake '助理'") ?? false, spawned.last ?? "")
+        XCTAssertEqual(try cli().openDatabase().item(1)?.status, .done)
 
         // 别人叫醒的那一轮开的单不带这句；评论也不改状态
         var other = cli(bot: "助理")

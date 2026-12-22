@@ -75,6 +75,11 @@ final class BotsModel: ObservableObject {
     private var lastSignature = ""
 
     var totalNeedsYou: Int { needsYou.count }
+
+    /// 主人本人在 Slack 交代的事开出的单：要主人定的在那条 thread 里问（萧何负责），CC Desk 不再挂「需要你」。
+    static func askedInSlack(_ item: BotItem) -> Bool {
+        item.source.from == BotCLI.ownerFrom && (item.source.conversation ?? "").hasPrefix("inbox:slack:")
+    }
     /// 自检渲染时没有窗口，也要读详情。
     var alwaysShowDetail = false
     private var showsDetail: Bool { alwaysShowDetail || window?.isVisible == true }
@@ -101,7 +106,8 @@ final class BotsModel: ObservableObject {
             for home in homes {
                 let open = db.items(.init(bot: home.name, statuses: BotDatabase.Filter.openStatuses, limit: 500))
                 let needs = open.filter { $0.status == .needsYou }
-                waitingYou += needs
+                // 你在 Slack 里亲自交代的事：要你定的由萧何在那条 thread 里问你，不在 CC Desk 里挂「需要你」。
+                waitingYou += needs.filter { !BotsModel.askedInSlack($0) }
                 let mode = BotMode.resolve(home.config, overrides: db.modeOverrides(bot: home.name), now: Date())
                 let down = home.config.services.contains(where: \.isResident)
                     ? self.serviceManager.status(home).filter { st in st.pid == nil && home.config.services.first { $0.name == st.service }?.isResident == true }.map(\.service)
@@ -113,7 +119,7 @@ final class BotsModel: ObservableObject {
                     return Active(runID: r.id, key: r.conversation, itemTitle: title, pid: pid, startedAt: r.startedAt)
                 }
                 summaries.append(Summary(home: home, open: open.filter { $0.status == .open }.count,
-                                         waiting: open.filter { $0.status == .waiting }.count, needsYou: needs.count,
+                                         waiting: open.filter { $0.status == .waiting }.count, needsYou: needs.filter { !BotsModel.askedInSlack($0) }.count,
                                          lastRun: recent.first, mode: mode.mode, modeWhy: mode.why,
                                          residentDown: down, active: active))
             }

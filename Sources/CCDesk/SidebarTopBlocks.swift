@@ -40,7 +40,9 @@ struct SidebarTopBlocks: View {
                             open: { [bots] in bots.showWindow(select: item.bot, item: item.id) }))
         }
         // 收件箱只放 24 小时内新来的（积压的在底部「收件箱 N」按钮里，不占这里）。
-        let fresh = inbox.items.filter { $0.status == .needsYou && Date().timeIntervalSince($0.createdAt) < 24 * 3600 }
+        // 你自己在 Slack 里交代的事不放这里：进展和要你定的都在那条 thread 里说。
+        let commands = Set(UserDefaults.standard.stringArray(forKey: SlackListen.commandItemsKey) ?? [])
+        let fresh = inbox.items.filter { $0.status == .needsYou && !commands.contains($0.id) && Date().timeIntervalSince($0.createdAt) < 24 * 3600 }
             .sorted { $0.createdAt > $1.createdAt }
         for item in fresh {
             out.append(Need(id: "i:" + item.id, kind: .inbox,

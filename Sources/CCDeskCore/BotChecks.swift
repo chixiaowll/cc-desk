@@ -81,7 +81,8 @@ public enum BotTick {
         case escalate(Int64, question: String)
     }
 
-    public static let staleAfter: TimeInterval = 24 * 3600
+    /// 多久没动静就叫醒负责的去看进度（4 小时：派单的能定期拿到进度，转给主人或对方）。
+    public static let staleAfter: TimeInterval = 4 * 3600
     public static let grace: TimeInterval = 2 * 3600
 
     public static func plan(items: [BotItem], nudgedAt: (Int64) -> Date?, now: Date,

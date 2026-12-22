@@ -108,6 +108,7 @@ public struct BotCLI {
                 // 主人叫醒的这一轮里，派单的在「等你」的单上评论：就是在转达主人的答复，单子回到「进行中」，不再挂在「需要你」。
                 if let item = db.item(id), item.status == .needsYou, currentBot == item.bot, env["CC_DESK_FROM"] == Self.ownerFrom {
                     _ = try db.setStatus(id, .open, actor: actor, asBot: currentBot)
+                    try db.resetHops(id)  // 主人答复过了，后面是新一轮，不算机器人之间来回
                 }
                 return ok(withHandOff("#\(id) 已评论", db, id, event: "commented"))
             case "wait":
@@ -214,7 +215,7 @@ public struct BotCLI {
     public static let ownerFrom = "owner"
 
     /// 单子在机器人之间最多转几次（派单、交回、追问都算），超过就停下转给主人。
-    public static let maxHops = 4
+    public static let maxHops = 6
 
     private func checkAssignee(_ to: String) -> String? {
         guard (try? BotHome.named(to, root: root)) != nil else { return "没有这个机器人：\(to)" }
@@ -239,7 +240,8 @@ public struct BotCLI {
         } else {
             return line
         }
-        let final = event == "done" || event == "canceled"
+        // 单子已经关了（做完、取消，或者主人先关了）：这是收尾的汇报，照样送到，不再转「等你」。
+        let final = event == "done" || event == "canceled" || item.status.isClosed
         let hops = event == "assigned" ? (item.hops ?? 1) : ((try? db.bumpHops(id)) ?? 0)
         if hops > Self.maxHops && !final {
             let q = "这张单在 \(item.bot) 和 \(assignee) 之间已经转了 \(hops - 1) 次还没结束，需要你看一下怎么办"
@@ -274,7 +276,10 @@ public struct BotCLI {
         switch event {
         case "done": what = "做完了"
         case "canceled": what = "不做了"
-        case "needs_you": what = "在问主人：\(item.question ?? "")"
+        case "needs_you":
+            what = "在问主人：\(item.question ?? "")"
+                + (item.source.from == Self.ownerFrom && (item.source.conversation ?? "").hasPrefix("inbox:slack:")
+                   ? "\n这是主人在 Slack 亲自交代的事：在主人那条消息的 thread 里问他（以 🤖 开头，一句话能拍板），他在 thread 里的回复会转给你；不要把收件箱改成「需要你」。" : "")
         case "waiting": what = "在等：\(item.waitReason ?? "")"
         default: what = "在单子上评论了"
         }
@@ -579,11 +584,26 @@ public struct BotCLI {
                 let r = botExport(home)
                 if r.code != 0 { lines.append("\(home.name) 备份失败：\(r.stderr.trimmingCharacters(in: .whitespacesAndNewlines))") }
             }
+            // 夜里（22:00–9:00）不叫醒、不转「等你」，第二天早上接着看。
+            var beijing = Calendar(identifier: .gregorian)
+            beijing.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+            let hour = beijing.component(.hour, from: now())
+            if hour >= 22 || hour < 9 { continue }
+            let busy = db.activeConversations(alive: isAlive)
             let items = db.items(.init(bot: home.name, statuses: [.open, .waiting], limit: 500))
+                .filter { !busy.contains("item:\($0.id)") && !busy.contains($0.source.conversation ?? "-") }
             for action in BotTick.plan(items: items, nudgedAt: { db.nudgedAt($0) }, now: now()) {
                 switch action {
                 case .nudge(let id, let reason):
-                    if let template = home.config.wakeCommand {
+                    if home.config.wakeCommand == nil, let item = db.item(id) {
+                        // 没配叫醒命令：交回管这张单的会话看进度（派出去的找负责人，自己的回到原来的对话）。
+                        let (target, key) = item.assignee.map { ($0, "item:\(id)") } ?? (item.bot, item.source.conversation ?? "item:\(id)")
+                        lines.append("\(home.name) #\(id) \(reason)：叫醒 \(target) 看进度")
+                        if !a.has("--dry-run") {
+                            let started = wakeLater(target, key: key, text: progressBrief(item, db, reason: reason), itemID: id)
+                            try? db.markNudged(id, detail: "\(reason)；叫醒 \(target) 看进度\(started ? "" : "（没起来）")")
+                        }
+                    } else if let template = home.config.wakeCommand {
                         let command = template.replacingOccurrences(of: "{item}", with: String(id))
                             .replacingOccurrences(of: "{bot}", with: home.name)
                         lines.append("\(home.name) #\(id) \(reason)：叫醒复查")
@@ -604,6 +624,27 @@ public struct BotCLI {
             }
         }
         return ok(lines.isEmpty ? "" : lines.joined(separator: "\n"))
+    }
+
+    private func isAlive(_ pid: Int32) -> Bool { kill(pid, 0) == 0 || errno == EPERM }
+
+    /// 定期看进度：交回管这张单的会话。负责人评论会叫醒派单的，由它把进度转给主人或对方。
+    func progressBrief(_ item: BotItem, _ db: BotDatabase, reason: String) -> String {
+        let report = item.assignee != nil
+            ? "还在做：`ccdesk item comment \(item.id) --text '<进度一两句：做到哪了、下一步、预计还要多久>'`（会转给 \(item.bot)，由它告诉主人或对方）。"
+            : "还在做：回到这件事原来的地方（比如那个 thread）更新一句进度；单子上也记一笔：`ccdesk item comment \(item.id) --text '<进度>'`。"
+        return """
+        [单子 #\(item.id) 定期看进度] \(reason)
+        标题：\(item.title)
+        完成标准：\(item.doneMeans ?? "（没写，按标题理解）")
+        单子上的评论：
+        \(recentComments(item.id, db))
+
+        看一下现在实际是什么状态（发布、CI、对方回复了没，能查的查一下），然后三选一：
+        - 做完了：`ccdesk item done \(item.id) --note '<结论>'`；
+        - \(report)
+        - 卡住了：说卡在哪、需要谁做什么；要主人决定的用 `ccdesk item ask \(item.id) --question '…'`。
+        """
     }
 
     /// 备份：把这个机器人的全部单（带评论和改动记录）写进家目录的 ledger/items.jsonl（一行一张单），再提交 git。
@@ -862,7 +903,7 @@ public struct BotCLI {
     usage: ccdesk item add --title T [--bot B] [--done-means …] [--status open|waiting|needs_you] [--reason …] [--question …]
                            [--due 'YYYY-MM-DD HH:MM'] [--dedupe KEY] [--tag …] [--pr|--worker|--url|--event …]
                            [--source … --source-url … --conversation … --from …] [--assign BOT] [--note …] [--json]
-           ccdesk item assign N BOT        派给别的机器人（叫醒它；它评论 / 做完会叫醒你；来回最多 4 次）
+           ccdesk item assign N BOT        派给别的机器人（叫醒它；它评论 / 做完会叫醒你；来回最多 6 次）
            ccdesk item list [--bot B] [--status open,waiting,…|--all] [--search WORDS] [--conversation KEY] [--cursor N] [--limit N] [--json]
            ccdesk item show N [--json]
            ccdesk item comment N --text …|--text-file F [--file PATH]…

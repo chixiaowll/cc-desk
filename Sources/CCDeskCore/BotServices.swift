@@ -78,6 +78,8 @@ public enum BotServices {
             p["KeepAlive"] = true
             p["ThrottleInterval"] = 10
         }
+        // 定时任务跑完就退出，它在后台叫醒的机器人不能跟着被 launchd 收掉。
+        if !s.isResident { p["AbandonProcessGroup"] = true }
         if let every = s.every { p["StartInterval"] = every }
         if !s.at.isEmpty {
             p["StartCalendarInterval"] = s.at.flatMap { t -> [[String: Int]] in
