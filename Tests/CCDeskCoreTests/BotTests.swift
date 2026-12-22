@@ -284,50 +284,6 @@ final class BotPreambleTests: XCTestCase {
     }
 }
 
-final class CommitmentCheckTests: XCTestCase {
-    /// 来自值班 AI 助手真实回复的句子。
-    func testPromisesAreFound() {
-        let promises = [
-            "检查时 6 处都没更新。等今晚 21:30 数据公布、系统建好记录后再补。",
-            "开头写了「刚确认，没更新的位置可能几分钟内自动补上」，15 分钟后会复查。",
-            "两个区域都还没有数据。现在不建议改，等报告出来再看。",
-            "结果报告进来后我再查一次更新。",
-            "我会持续跟进这件事的处理情况。",
-            "稍后补上，先这样。",
-            "有结果了我第一时间同步到线程里。",
-            "明天早上再核对一遍统计表。",
-        ]
-        for p in promises {
-            XCTAssertNotNil(CommitmentCheck.firstCommitment(in: p), p)
-        }
-    }
-
-    func testNonPromisesAreIgnored() {
-        let others = [
-            "`save.py` 执行完没有任何输出，我没再回头核对这条记录有没有写进去。",
-            "这两件事现在都还没到点，开始前 24 小时 后台 会自动准备材料。",
-            "这次只是查询加回复，没做任何写操作。",
-            "如果需要的话，你可以稍后在后台上改。",
-            "不用再查了，已经更新。",
-            "值守结束后系统会自动通知线程。",
-            "> 稍后补上（这是引用别人的话）",
-            "```\n# 稍后再查\n```",
-            "统计表：CN、HK 两个池都不在榜，前几位是美联储加息。",
-            "线程里按要求写了「刚确认，没更新的位置可能几分钟内自动补上，15 分钟后会复查」。",
-            "第 1 条是系统自动补上的《周报 | 本周三的进展和下周计划》。",
-            "突发的告警要等发生后 后台 才会发现并定级，到时会照常在群里提醒。",
-        ]
-        for o in others {
-            XCTAssertNil(CommitmentCheck.firstCommitment(in: o), o)
-        }
-    }
-
-    func testReturnsTheSentence() {
-        XCTAssertEqual(CommitmentCheck.firstCommitment(in: "判完了，记下了。等数据出来再看要不要展示位！其他没问题。"),
-                       "等数据出来再看要不要展示位")
-    }
-}
-
 final class BotModeTests: XCTestCase {
     func testResolveOrder() throws {
         var c = try BotConfig.parse("""
@@ -496,28 +452,17 @@ final class BotCLITests: XCTestCase {
         XCTAssertFalse((other["message_header"] ?? "").contains("有更新"))
     }
 
-    func testCheckCommitment() throws {
+    func testCheckFlagsLocalInfoOnly() throws {
         _ = cli().bot(["init", "值班"])
         try makeExternal("值班")
         XCTAssertEqual(cli().bot(["init", "开发"]).code, 0)
         XCTAssertEqual(cli(files: ["r.txt": "稍后在 /Users/x/a.txt 里补上"]).bot(["check-commitment", "开发", "--text-file", "r.txt", "--since", "0"]).stdout,
                        "本地机器人，不查承诺和本机信息\n")
         let since = String(clock.timeIntervalSince1970)
-        let files = ["reply.txt": "判完了。等今晚 21:30 数据公布后再补上。"]
-        let out = cli(files: files).bot(["check-commitment", "值班", "--text-file", "reply.txt", "--since", since,
-                                         "--key", "slack:C1:1.0", "--source-url", "https://slack/x"])
-        XCTAssertTrue(out.stdout.hasPrefix("标记了一处承诺 #1 [进行中] （做了承诺）等今晚 21:30 数据公布后再补上"), out.stdout + out.stderr)
-        let again = cli(files: files).bot(["check-commitment", "值班", "--text-file", "reply.txt", "--since", since, "--key", "slack:C1:1.0"])
-        XCTAssertTrue(again.stdout.hasPrefix("已标记过 #1"), "同一句不重复开")
-
-        clock += 100
-        let runStart = String(clock.timeIntervalSince1970)
-        clock += 10
-        _ = cli(bot: "值班").item(["add", "--title", "补上", "--dedupe", "cpi"])
-        let logged = cli(files: ["r.txt": "稍后补上。"]).bot(["check-commitment", "值班", "--text-file", "r.txt", "--since", runStart, "--key", "k2"])
-        XCTAssertTrue(logged.stdout.hasPrefix("标记了一处承诺"), "开了单也算：开单是内部提醒，回复里不能对外许诺")
-        XCTAssertEqual(cli(files: ["n.txt": "这次没做任何写操作。"]).bot(["check-commitment", "值班", "--text-file", "n.txt", "--since", runStart]).stdout,
-                       "没有承诺\n")
+        XCTAssertEqual(cli(files: ["r.txt": "判完了。等今晚 21:30 数据公布后再补上。"]).bot(["check-commitment", "值班", "--text-file", "r.txt", "--since", since]).stdout,
+                       "没有本机信息\n", "承诺式的说法不再用关键词标")
+        let out = cli(files: ["r.txt": "放在 /Users/x/a.txt 了"]).bot(["check-commitment", "值班", "--text-file", "r.txt", "--since", since, "--key", "k"])
+        XCTAssertTrue(out.stdout.hasPrefix("标记了一处本机信息"), out.stdout + out.stderr)
     }
 
     func testTickNudgesThenEscalates() throws {
@@ -867,10 +812,10 @@ final class BotRunnerTests: XCTestCase {
         try "稍后我会把理由放到 /Users/x/a.txt".write(to: base.appendingPathComponent("reply.txt"), atomically: true, encoding: .utf8)
         let r = runner().wake(BotRunner.Request(bot: "值班", key: "slack:C1:3.0", text: "怎么样"))
         XCTAssertTrue(r.ok)
-        XCTAssertEqual(r.notes.count, 2, "\(r.notes)")
+        XCTAssertEqual(r.notes.count, 1, "\(r.notes)")
         let tags = try cli().openDatabase().items(.init(bot: "值班", limit: 10)).flatMap(\.tags)
         XCTAssertTrue(tags.contains("本机信息"))
-        XCTAssertTrue(tags.contains("做了承诺"))
+        XCTAssertFalse(tags.contains("做了承诺"))
         var viaTool = BotRunner.Request(bot: "值班", key: "slack:C1:4.0", text: "怎么样")
         viaTool.repliesViaTool = true
         XCTAssertEqual(runner().wake(viaTool).notes, [], "对外的话由工具发时，内部总结不查")

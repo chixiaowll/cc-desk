@@ -488,7 +488,7 @@ public struct BotCLI {
         }
     }
 
-    /// 承诺检查：机器人不对人做承诺。回复里出现承诺式的说法 → 开一张「做了承诺」给主人看（同一句只标一次）。
+    /// 对外的回复查一遍本机信息（路径、令牌、密钥），有就开一张给主人看（同一处只标一次）。命令名沿用旧的。
     private func botCheckCommitment(_ home: BotHome, _ a: Args) -> Output {
         guard let reply = text(a, "text") else { return fail("要给出 --text 或 --text-file（机器人这次的回复）", code: 2) }
         if home.config.audience == .local { return ok("本地机器人，不查承诺和本机信息") }
@@ -509,24 +509,8 @@ public struct BotCLI {
                 notes.append((created ? "标记了一处本机信息 " : "已标记过 ") + BotPreamble.itemLine(item))
             }
         }
-        guard let sentence = CommitmentCheck.firstCommitment(in: reply) else {
-            return ok((notes + ["没有承诺"]).joined(separator: "\n"))
-        }
-        do {
-            let db = try openDatabase()
-            // 不做承诺：回复里出现承诺式的说法就标出来给主人看（开没开单都标，开单是内部提醒，不能对外许诺）。
-            let key = a.value("--key") ?? "unknown"
-            var new = BotDatabase.NewItem(title: "（做了承诺）" + String(sentence.prefix(80)),
-                                          source: BotItem.Source(kind: a.value("--source") ?? "system", url: a.value("--source-url"),
-                                                                 conversation: key, from: a.value("--from")))
-            new.tags = ["做了承诺"]
-            new.dedupeKey = "unlogged:\(key):\(BotPreamble.hash(sentence))"
-            new.doneMeans = "主人看过：这句承诺要不要兑现、要不要更正；机器人以后别这么说"
-            let (item, created) = try db.add(new, bot: home.name, actor: "system")
-            return ok((notes + [(created ? "标记了一处承诺 " : "已标记过 ") + BotPreamble.itemLine(item)]).joined(separator: "\n"))
-        } catch {
-            return fail("\(error)")
-        }
+        // 是不是对人许诺靠机器人自己按规则理解，不用关键词猜（猜不准，还会把给主人的汇报当成许诺）。
+        return ok((notes.isEmpty ? ["没有本机信息"] : notes).joined(separator: "\n"))
     }
 
     /// 家目录提交一次（没有仓库就先建）。没有改动时什么都不做。
