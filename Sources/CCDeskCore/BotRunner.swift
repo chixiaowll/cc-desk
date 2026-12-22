@@ -43,7 +43,7 @@ public struct BotRunner {
         public var notes: [String]
     }
 
-    public static let globalConcurrency = 6
+    public static let globalConcurrency = 15
 
     public var cli: BotCLI
     /// 写一行到标准输出（stream 用）。
