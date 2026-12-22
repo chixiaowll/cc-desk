@@ -36,6 +36,18 @@ public enum BotPreamble {
 
         """
 
+    /// 别的机器人各自负责什么（名字、称呼、SOUL.md 第一段正文），派单时看着选。只列事实，归谁由机器人自己判断。
+    static func colleagues(of bot: BotHome) -> String {
+        let others = BotHome.all(root: bot.directory.deletingLastPathComponent()).bots.filter { $0.name != bot.name }
+        guard !others.isEmpty else { return "  （目前没有别的机器人）" }
+        return others.map { other -> String in
+            let duty = other.soul().components(separatedBy: "\n")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .first { !$0.isEmpty && !$0.hasPrefix("#") } ?? ""
+            return "  - \(other.name)：\(other.config.title)" + (duty.isEmpty ? "" : "。\(String(duty.prefix(120)))")
+        }.joined(separator: "\n")
+    }
+
     static func base(bot: BotHome) -> String {
         """
         # 你是谁
@@ -52,6 +64,8 @@ public enum BotPreamble {
           `\(ccdesk) item add --title '<要跟进的事>' --done-means '<怎样算做完>' [--dedupe '<去重键>'] [--due '<YYYY-MM-DD HH:MM>']`
           同一件事用同一个去重键，重复开会自动并到已有的那张。
         - 要别的机器人做（比如查问题、改代码）：开单时加 `--assign <机器人名>`，它会被叫醒；它评论或做完会叫醒你，回到你现在这个对话。
+          现在有这些同事（`--assign` 用冒号前面的名字）。一件事归谁，看谁的职责对得上；对得上就派给它，不要自己代做：
+        \(colleagues(of: bot))
           你在那张单上评论（追问）会再叫醒它。派给你的单，做完用 `\(ccdesk) item done <编号> --note '<结论>'`。
         - 等外部的事（审批、发布、CI、MR 合并、对方回复）：别只写个截止时间干等，在单上挂一条只读检查命令，
           `\(ccdesk) item wait <编号> --reason '<等什么>' --check '<命令>'`。系统每 5 分钟跑一次，退出码 0 就马上叫醒你接着做。
