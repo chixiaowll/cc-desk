@@ -538,6 +538,44 @@ final class BotCLITests: XCTestCase {
         XCTAssertTrue(cli().bot(["tick", "--dry-run"]).stdout.contains("助理 #1 过了截止时间"))
     }
 
+    func testItemThreadsGroupSameThing() throws {
+        _ = cli().bot(["init", "助理"])
+        let db = try cli().openDatabase()
+        func add(_ title: String, _ conversation: String) throws -> Int64 {
+            try db.add(.init(title: title, source: .init(kind: "x", conversation: conversation)), bot: "助理", actor: "t").0.id
+        }
+        let a = try add("你交代的事", "inbox:slack:C1:1.0")
+        let b = try add("提 MR", "item:\(a)")
+        let c = try add("线上发布", "item:\(b)")
+        let d = try add("等主人回：要不要发 v2", "inbox:slack:C1:1.0")
+        let other = try add("别的事", "inbox:slack:C2:9.0")
+        let threads = BotItemThreads.group(db.items(.init(limit: 50)))
+        XCTAssertEqual(threads.count, 2)
+        let main = try XCTUnwrap(threads.first { $0.key == "inbox:slack:C1:1.0" })
+        XCTAssertEqual(main.entries.map(\.item.id), [a, b, c, d])
+        XCTAssertEqual(main.entries.map(\.depth), [0, 1, 2, 0])
+        XCTAssertEqual(Set(db.sameThread(c).map(\.id)), [a, b, c, d], "从子单往上找到顶，再找全")
+        XCTAssertEqual(db.sameThread(other).map(\.id), [other])
+    }
+
+    func testOwnerCommentWakesResponsibleBot() throws {
+        _ = cli().bot(["init", "助理"])
+        _ = cli().bot(["init", "开发"])
+        _ = cli(bot: "助理").item(["add", "--title", "自己的事"])
+        _ = cli(bot: "助理").item(["add", "--title", "派出去的事", "--assign", "开发"])
+        spawned = []
+        XCTAssertTrue(cli().item(["comment", "1", "--text", "按方案 B 来"]).stdout.contains("已叫醒 助理"))
+        XCTAssertTrue(spawned.last?.contains("bot wake '助理' --key 'slack:C1:1.0'") ?? false, spawned.last ?? "")
+        let brief = try String(contentsOfFile: String(spawned.last!.split(separator: "'")[7]), encoding: .utf8)
+        XCTAssertTrue(brief.contains("主人在单子上回复了") && brief.contains("按方案 B 来"), brief)
+        XCTAssertTrue(cli().item(["comment", "2", "--text", "先别合"]).stdout.contains("已叫醒 开发"))
+        XCTAssertTrue(spawned.last?.contains("--key 'item:2'") ?? false, "派出去的找负责人")
+        _ = cli().item(["done", "1"])
+        let n = spawned.count
+        _ = cli().item(["comment", "1", "--text", "补一句"])
+        XCTAssertEqual(spawned.count, n, "关了的单评论不叫醒")
+    }
+
     func testTickNudgeResetsWhenBotActs() throws {
         _ = cli().bot(["init", "值班"])
         try setWakeCommand("值班")

@@ -35,6 +35,10 @@ private struct BotsSidebar: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
+                row(title: L("board.title"), subtitle: boardLine, selected: bots.showingBoard && bots.selectedItem == nil,
+                    badge: bots.needsYou.count + bots.bots.map(\.replyYou).reduce(0, +))
+                    .onTapGesture { bots.selection = BotsModel.boardID; bots.selectedItem = nil }
+                    .padding(.bottom, 6)
                 if !bots.needsYou.isEmpty {
                     PaneSectionTitle(text: L("bots.needsYou"), count: bots.needsYou.count, icon: "hand.raised.fill",
                                      tint: theme.pillWaitFg, theme: theme)
@@ -65,6 +69,16 @@ private struct BotsSidebar: View {
             }
             .padding(12)
         }
+    }
+
+    private var boardLine: String {
+        var parts: [String] = []
+        let you = bots.needsYou.count + bots.bots.map(\.replyYou).reduce(0, +)
+        if you > 0 { parts.append(L("board.count.you", you)) }
+        let open = bots.bots.map(\.open).reduce(0, +), waiting = bots.bots.map(\.waiting).reduce(0, +)
+        if open > 0 { parts.append(L("bots.count.open", open)) }
+        if waiting > 0 { parts.append(L("bots.count.waiting", waiting)) }
+        return parts.isEmpty ? L("bots.count.idle") : parts.joined(separator: " · ")
     }
 
     private func row(title: String, subtitle: String, selected: Bool, badge: Int = 0) -> some View {
@@ -106,7 +120,9 @@ private struct BotHomeColumn: View {
     let theme: Theme
 
     var body: some View {
-        if let s = bots.bots.first(where: { $0.id == bots.selection }) {
+        if bots.showingBoard {
+            ItemsBoardColumn(bots: bots, theme: theme)
+        } else if let s = bots.bots.first(where: { $0.id == bots.selection }) {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
@@ -318,7 +334,25 @@ private struct BotDetailColumn: View {
                     if let d = item.doneMeans { field(L("bots.item.doneMeansLabel"), d) }
                     if let r = item.waitReason, item.status == .waiting { field(L("bots.item.waitingLabel"), r) }
                     if let due = item.dueAt { field(L("bots.item.due"), due.formatted(date: .abbreviated, time: .shortened)) }
+                    if item.status == .needsYou, BotsModel.askedInSlack(item), let url = item.source.url {
+                        Button(L("board.replyInSlack")) { bots.openURL(url) }
+                    }
                     sourceView(item.source)
+                    if bots.itemThread.count > 1 {
+                        Text(L("board.sameThread")).uiFont(size: 11.5, weight: .semibold).foregroundStyle(theme.fg2).padding(.top, 6)
+                        ForEach(bots.itemThread, id: \.item.id) { e in
+                            HStack(spacing: 6) {
+                                BoardStatusPill(item: e.item, theme: theme)
+                                Text("#\(e.item.id) \(e.item.title)").uiFont(size: 11.5, weight: e.item.id == item.id ? .semibold : .regular)
+                                    .foregroundStyle(theme.fg1).lineLimit(1)
+                                Spacer(minLength: 0)
+                                Text(e.item.assignee ?? e.item.bot).uiFont(size: 10.5).foregroundStyle(theme.fg3)
+                            }
+                            .padding(.leading, CGFloat(e.depth) * 12)
+                            .contentShape(Rectangle())
+                            .onTapGesture { bots.selectedItem = e.item.id }
+                        }
+                    }
                     if !item.links.isEmpty {
                         field(L("bots.item.links"), item.links.map { "\($0.kind) \($0.value)\($0.state.map { "（\($0)）" } ?? "")" }.joined(separator: "\n"))
                     }

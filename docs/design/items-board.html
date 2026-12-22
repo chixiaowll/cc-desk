@@ -1,0 +1,279 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>单子总表</title>
+<style>
+:root {
+  --page: #E9E6E0; --side: #ECE7DE; --main: #F4EFE6; --line: #DED6CA; --frame: #D6D1C9;
+  --fg1: #2A2622; --fg2: #6B675F; --fg3: #8A857D; --chip: #E3DDD2;
+  --sel: #FAF7F1; --sel-line: #DCD4C7; --hover: #E4DED3;
+  --wait-bg: #C4552B; --wait-fg: #FFFFFF; --wait-soft: #F4E4D9; --wait-text: #A8481F;
+  --work-bg: #E5ECF3; --work-fg: #35618E; --idle-bg: #E5DFD5; --idle-fg: #5C5852;
+  --ok-bg: #E3EDE5; --ok-fg: #3F6B4C; --action: #2B2925; --link: #35618E;
+}
+:root[data-theme="dark"] {
+  --page: #121110; --side: #1F1E1C; --main: #252422; --line: #34322E; --frame: #3A3834;
+  --fg1: #EDEBE7; --fg2: #A39E96; --fg3: #837E76; --chip: #2E2C29;
+  --sel: #33312D; --sel-line: #403D38; --hover: #2A2825;
+  --wait-bg: #E2875F; --wait-fg: #1E120C; --wait-soft: #2E211A; --wait-text: #E8987A;
+  --work-bg: #22303D; --work-fg: #9DBBDA; --idle-bg: #2F2D2A; --idle-fg: #B8B3AB;
+  --ok-bg: #22302A; --ok-fg: #9CC7A8; --action: #EDEBE7; --link: #9DBBDA;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #121110; --side: #1F1E1C; --main: #252422; --line: #34322E; --frame: #3A3834;
+    --fg1: #EDEBE7; --fg2: #A39E96; --fg3: #837E76; --chip: #2E2C29;
+    --sel: #33312D; --sel-line: #403D38; --hover: #2A2825;
+    --wait-bg: #E2875F; --wait-fg: #1E120C; --wait-soft: #2E211A; --wait-text: #E8987A;
+    --work-bg: #22303D; --work-fg: #9DBBDA; --idle-bg: #2F2D2A; --idle-fg: #B8B3AB;
+    --ok-bg: #22302A; --ok-fg: #9CC7A8; --action: #EDEBE7; --link: #9DBBDA;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--fg1); font: 13px/1.5 -apple-system, "PingFang SC", sans-serif; padding: 24px 16px 60px; }
+.wrap { max-width: 1180px; margin: 0 auto; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+.lead { color: var(--fg2); margin: 0 0 18px; }
+.bar { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; flex-wrap: wrap; }
+.bar button { border: 1px solid var(--line); background: var(--sel); color: var(--fg1); border-radius: 6px; padding: 4px 10px; font: inherit; cursor: pointer; }
+.bar button.on { background: var(--action); color: var(--page); border-color: var(--action); }
+.win { display: grid; grid-template-columns: 220px 1fr 340px; border: 1px solid var(--frame); border-radius: 10px; overflow: hidden; min-height: 620px; background: var(--main); }
+.col { border-right: 1px solid var(--line); overflow: auto; }
+.col:last-child { border-right: 0; }
+.side { background: var(--side); padding: 12px 8px; }
+.sec { font-size: 11px; color: var(--fg3); font-weight: 600; margin: 10px 8px 4px; display: flex; justify-content: space-between; }
+.nav { padding: 6px 8px; border-radius: 6px; cursor: pointer; display: flex; align-items: center; gap: 8px; }
+.nav:hover { background: var(--hover); }
+.nav.sel { background: var(--sel); box-shadow: 0 0 0 1px var(--sel-line); }
+.nav .t { font-weight: 600; font-size: 12.5px; }
+.nav .s { font-size: 11px; color: var(--fg3); }
+.av { width: 22px; height: 22px; border-radius: 50%; color: #fff; font-size: 11px; display: grid; place-items: center; flex: none; font-weight: 600; }
+.badge { margin-left: auto; background: var(--wait-bg); color: var(--wait-fg); border-radius: 9px; font-size: 10.5px; padding: 0 6px; font-weight: 700; }
+.mid { padding: 14px 16px; }
+.tools { display: flex; gap: 6px; align-items: center; margin-bottom: 10px; flex-wrap: wrap; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg span { padding: 3px 10px; font-size: 12px; cursor: pointer; color: var(--fg2); }
+.seg span.on { background: var(--sel); color: var(--fg1); font-weight: 600; }
+.chip { font-size: 11.5px; padding: 2px 8px; border-radius: 10px; background: var(--chip); color: var(--fg2); cursor: pointer; }
+.chip.on { background: var(--action); color: var(--page); }
+.search { margin-left: auto; border: 1px solid var(--line); background: var(--sel); border-radius: 6px; padding: 3px 8px; color: var(--fg3); font-size: 12px; width: 150px; }
+.grp { font-size: 12px; font-weight: 700; margin: 14px 0 6px; display: flex; gap: 6px; align-items: baseline; }
+.grp .n { color: var(--fg3); font-weight: 500; }
+.grp .hint { color: var(--fg3); font-weight: 400; font-size: 11px; }
+.row { display: flex; gap: 10px; padding: 8px 10px; border-radius: 8px; cursor: pointer; align-items: flex-start; }
+.row:hover { background: var(--hover); }
+.row.sel { background: var(--sel); box-shadow: 0 0 0 1px var(--sel-line); }
+.row.you { background: var(--wait-soft); }
+.row .main { flex: 1; min-width: 0; }
+.row .t { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row .s { font-size: 11.5px; color: var(--fg2); margin-top: 1px; }
+.row .s b { font-weight: 600; color: var(--wait-text); }
+.row .meta { font-size: 11px; color: var(--fg3); text-align: right; white-space: nowrap; }
+.pill { font-size: 10.5px; padding: 1px 7px; border-radius: 9px; font-weight: 600; display: inline-block; }
+.p-you { background: var(--wait-bg); color: var(--wait-fg); }
+.p-work { background: var(--work-bg); color: var(--work-fg); }
+.p-wait { background: var(--idle-bg); color: var(--idle-fg); }
+.p-done { background: var(--ok-bg); color: var(--ok-fg); }
+.act { font-size: 11.5px; color: var(--link); text-decoration: none; font-weight: 600; }
+.thread { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; background: var(--sel); }
+.thread .h { display: flex; gap: 8px; align-items: center; font-weight: 600; }
+.thread .h .s { font-weight: 400; color: var(--fg3); font-size: 11px; margin-left: auto; }
+.tree { margin: 6px 0 0 10px; border-left: 1px solid var(--line); padding-left: 10px; }
+.tree .row { padding: 5px 8px; }
+.det { padding: 14px 16px; }
+.det h2 { font-size: 15px; margin: 6px 0 8px; }
+.kv { display: grid; grid-template-columns: 64px 1fr; gap: 4px 8px; font-size: 12px; margin-bottom: 12px; }
+.kv .k { color: var(--fg3); }
+.flow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; margin-bottom: 12px; }
+.flow .arrow { color: var(--fg3); }
+.box { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; margin-bottom: 10px; font-size: 12px; }
+.box .h { font-weight: 600; margin-bottom: 4px; }
+.cm { border-top: 1px solid var(--line); padding: 6px 0; font-size: 12px; }
+.cm:first-of-type { border-top: 0; }
+.cm .who { color: var(--fg3); font-size: 11px; }
+.btns { display: flex; gap: 6px; margin-top: 8px; }
+.btns span { border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+.btns span.primary { background: var(--action); color: var(--page); border-color: var(--action); }
+.notes { margin-top: 22px; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.note { background: var(--main); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+.note h3 { margin: 0 0 6px; font-size: 13.5px; }
+.note ul { margin: 0; padding-left: 18px; color: var(--fg2); }
+.note li { margin: 3px 0; }
+.hidden { display: none; }
+@media (max-width: 900px) { .win { grid-template-columns: 1fr; } .col { border-right: 0; border-bottom: 1px solid var(--line); } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>单子总表</h1>
+  <p class="lead">机器人窗口左栏最上面加「全部单子」：所有机器人的单子在一张表里，按「要不要你动手」分组；也能切到「按事情看」，把同一件事拆出来的几张单串在一起。示例数据是编的。</p>
+  <div class="bar">
+    <button id="bStatus" class="on" onclick="view('status')">按状态（默认）</button>
+    <button id="bThread" onclick="view('thread')">按事情</button>
+    <button onclick="document.documentElement.dataset.theme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'">切换深浅色</button>
+  </div>
+
+  <div class="win">
+    <!-- 左栏 -->
+    <div class="col side">
+      <div class="nav sel"><span class="av" style="background:#6B675F">单</span><div><div class="t">全部单子</div><div class="s">要你处理 2 · 进行中 3 · 在等 2</div></div><span class="badge">2</span></div>
+      <div class="sec"><span>机器人</span><span>5</span></div>
+      <div class="nav"><span class="av" style="background:#4A7BAD">萧</span><div><div class="t">萧何 · 助理</div><div class="s">进行中 1 · 在等 1</div></div></div>
+      <div class="nav"><span class="av" style="background:#9B6BB8">司</span><div><div class="t">司马迁 · 工作记录</div><div class="s">空闲</div></div></div>
+      <div class="nav"><span class="av" style="background:#C4703B">鲁</span><div><div class="t">鲁班 · 开发</div><div class="s">进行中 2 · 在等 1</div></div></div>
+      <div class="nav"><span class="av" style="background:#2E9A86">狄</span><div><div class="t">狄仁杰 · 查问题</div><div class="s">空闲</div></div></div>
+      <div class="nav"><span class="av" style="background:#C2557A">张</span><div><div class="t">张良 · 日报</div><div class="s">空闲</div></div></div>
+    </div>
+
+    <!-- 中间：按状态 -->
+    <div class="col mid">
+      <div class="tools" style="margin-bottom:6px">
+        <span class="seg"><span class="on">开着 7</span><span>已关 23</span><span>全部 30</span></span>
+      </div>
+      <div class="tools">
+        <span class="chip on">全部</span><span class="chip">萧何</span><span class="chip">鲁班</span><span class="chip">狄仁杰</span><span class="chip">张良</span>
+        <span class="search">搜标题、评论…</span>
+      </div>
+
+      <div id="vStatus">
+        <div class="grp">要你处理 <span class="n">2</span><span class="hint">· 不处理就一直停着</span></div>
+        <div class="row you sel">
+          <span class="av" style="background:#4A7BAD">萧</span>
+          <div class="main"><div class="t">等主人回：服务 B 的新组件这次要不要一起发</div>
+            <div class="s"><span class="pill p-you">Slack 等你回</span> 问了 40 分钟 · 在你那条 thread 里</div></div>
+          <div class="meta"><a class="act" href="#">去 thread 回复 ↗</a></div>
+        </div>
+        <div class="row you">
+          <span class="av" style="background:#C4703B">鲁</span>
+          <div class="main"><div class="t">配置改动要不要先在测试环境多跑一天</div>
+            <div class="s"><span class="pill p-you">等你</span> 别人提的需求，鲁班要你拍板</div></div>
+          <div class="meta"><a class="act" href="#">在这里回答</a></div>
+        </div>
+
+        <div class="grp">进行中 <span class="n">3</span><span class="hint">· 机器人在做</span></div>
+        <div class="row">
+          <span class="av" style="background:#C4703B">鲁</span>
+          <div class="main"><div class="t">服务 A 日志格式：合测试分支、发布并验证</div>
+            <div class="s"><span class="pill p-work">进行中</span> 萧何 → 鲁班 · 正在跑 12 分钟</div></div>
+          <div class="meta">2 分钟前</div>
+        </div>
+        <div class="row">
+          <span class="av" style="background:#C4703B">鲁</span>
+          <div class="main"><div class="t">接口超时排查后补一个重试</div>
+            <div class="s"><span class="pill p-work">进行中</span> 萧何 → 鲁班 · 排队中（鲁班同时在做 10 件）</div></div>
+          <div class="meta">8 分钟前</div>
+        </div>
+        <div class="row">
+          <span class="av" style="background:#4A7BAD">萧</span>
+          <div class="main"><div class="t">回复同事：周报数据口径</div>
+            <div class="s"><span class="pill p-work">进行中</span> 萧何自己做</div></div>
+          <div class="meta">15 分钟前</div>
+        </div>
+
+        <div class="grp">在等 <span class="n">2</span><span class="hint">· 等外面的事，不用你管</span></div>
+        <div class="row">
+          <span class="av" style="background:#C4703B">鲁</span>
+          <div class="main"><div class="t">线上：审批通过后发布并验证</div>
+            <div class="s"><span class="pill p-wait">在等</span> 等发布单审批 · 每 5 分钟查一次 · 上次 14:05 还没过</div></div>
+          <div class="meta">截止 15:00</div>
+        </div>
+        <div class="row">
+          <span class="av" style="background:#4A7BAD">萧</span>
+          <div class="main"><div class="t">跟进：测试报告解除</div>
+            <div class="s"><span class="pill p-wait">在等</span> 等到 12-25 10:00 · 每 5 分钟查一次报告</div></div>
+          <div class="meta">3 天后</div>
+        </div>
+
+        <div class="grp">最近完成 <span class="n">5</span><span class="hint">· 近 3 天</span></div>
+        <div class="row"><span class="av" style="background:#2E9A86">狄</span>
+          <div class="main"><div class="t">线上发布检查：两个服务都已上线、新格式生效</div>
+            <div class="s"><span class="pill p-done">完成</span> 萧何 → 狄仁杰 · 用了 3 分钟</div></div>
+          <div class="meta">今天 12:07</div></div>
+      </div>
+
+      <!-- 中间：按事情 -->
+      <div id="vThread" class="hidden">
+        <div class="thread">
+          <div class="h"><span class="av" style="background:#6B675F">你</span>「日志格式补上，两个服务分别提 MR」<span class="s">Slack · 今天 11:20 · 4 张单，1 张要你回</span></div>
+          <div class="tree">
+            <div class="row you sel"><span class="pill p-you">Slack 等你回</span><div class="main"><div class="t">服务 B 的新组件这次要不要一起发</div></div><div class="meta">萧何</div></div>
+            <div class="row"><span class="pill p-done">完成</span><div class="main"><div class="t">提两个 MR</div></div><div class="meta">鲁班</div></div>
+            <div class="row"><span class="pill p-done">完成</span><div class="main"><div class="t">线上发布检查</div></div><div class="meta">狄仁杰</div></div>
+            <div class="row"><span class="pill p-work">进行中</span><div class="main"><div class="t">测试环境合入并发布</div></div><div class="meta">鲁班</div></div>
+            <div class="tree"><div class="row"><span class="pill p-wait">在等</span><div class="main"><div class="t">线上：审批通过后发布并验证</div></div><div class="meta">鲁班</div></div></div>
+            <div class="row"><span class="pill p-wait">在等</span><div class="main"><div class="t">跟进：测试报告解除</div></div><div class="meta">萧何</div></div>
+          </div>
+        </div>
+        <div class="thread">
+          <div class="h"><span class="av" style="background:#8A857D">王</span>同事问：接口为什么超时<span class="s">Slack · 昨天 · 2 张单</span></div>
+          <div class="tree">
+            <div class="row"><span class="pill p-done">完成</span><div class="main"><div class="t">查超时原因</div></div><div class="meta">狄仁杰</div></div>
+            <div class="row"><span class="pill p-work">进行中</span><div class="main"><div class="t">补一个重试</div></div><div class="meta">鲁班</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 右栏：详情 -->
+    <div class="col det">
+      <span class="pill p-you">Slack 等你回</span>
+      <h2>服务 B 的新组件这次要不要一起发</h2>
+      <div class="flow"><span>你在 Slack 交代</span><span class="arrow">→</span><span class="av" style="background:#4A7BAD">萧</span><span>萧何问你</span><span class="arrow">→</span><span>等你回</span></div>
+      <div class="kv">
+        <span class="k">负责</span><span>萧何 · 助理</span>
+        <span class="k">来源</span><span><a class="act" href="#">你那条 thread ↗</a></span>
+        <span class="k">问题</span><span>新组件还是旧版本，这次一起发一版吗？</span>
+        <span class="k">卡住</span><span>原来那件事的其余部分照常进行，只有这一项等你</span>
+      </div>
+      <div class="box">
+        <div class="h">同一件事的其他单</div>
+        <div>✓ 提两个 MR · 鲁班</div>
+        <div>✓ 线上发布检查 · 狄仁杰</div>
+        <div>⋯ 测试环境 · 鲁班（进行中）</div>
+        <div>⏳ 测试报告解除 · 萧何（等到 12-25）</div>
+      </div>
+      <div class="box">
+        <div class="h">时间线（评论和改动混在一起，像 issue）</div>
+        <div class="cm"><div class="who">你 · 11:20 · Slack</div>日志格式补上，两个服务分别提 MR</div>
+        <div class="cm"><div class="who">萧何 · 11:21</div>开了这件事，派给鲁班提 MR（→ 单子「提两个 MR」）</div>
+        <div class="cm"><div class="who">鲁班 · 11:36</div>两个 MR 都提好了，CI 通过</div>
+        <div class="cm"><div class="who">萧何 · 11:58</div>在 thread 里问你：新组件这次要不要一起发？</div>
+        <div class="cm"><div class="who">系统 · 11:58</div>状态 → Slack 等你回</div>
+      </div>
+      <div class="btns"><span class="primary">去 thread 回复 ↗</span><span>不用了，关掉</span></div>
+    </div>
+  </div>
+
+  <div class="notes">
+    <div class="note"><h3>分组按「要不要你动手」</h3><ul>
+      <li><b>要你处理</b>放最上面，带底色：「等你」在这里直接回答；「Slack 等你回」一点跳到 thread。</li>
+      <li><b>进行中</b>写清谁派给谁、跑了多久、是不是在排队。</li>
+      <li><b>在等</b>写清等什么、怎么查的（每 5 分钟查一次、上次结果）、等到什么时候。</li>
+      <li>完成的默认只显示近 3 天，「全部历史」里能翻。</li></ul></div>
+    <div class="note"><h3>按事情看</h3><ul>
+      <li>同一条 Slack 消息拆出来的单子串成一棵树（派单的来源就是上一张单）。</li>
+      <li>一眼看出这件事整体到哪了、还差什么、哪一项在等你。</li>
+      <li>右栏详情里也列出「同一件事的其他单」。</li></ul></div>
+    <div class="note"><h3>就是 issue 那套</h3><ul>
+      <li>单子本来就是 issue：标题、负责人、状态、评论、改动记录、关联。界面照 issue 列表 + 详情页来。</li>
+      <li>列表顶上「开着 / 已关 / 全部」；按机器人、来源筛选，能搜。</li>
+      <li>详情页是一条时间线：谁说了什么、状态怎么变的、派了哪张子单，按时间排。</li>
+      <li>不搬到 GitLab：单子里有本机和内部信息，跟机器人的叫醒、检查是一体的，放外面反而要同步。</li></ul></div>
+    <div class="note"><h3>改动范围</h3><ul>
+      <li>只加界面：数据库、单子状态、流转规则都不动。</li>
+      <li>筛选：按机器人、搜索标题和评论。</li>
+      <li>侧栏的「机器人」卡片点开还是单个机器人的主页，这个总表是新的入口。</li></ul></div>
+  </div>
+</div>
+<script>
+function view(v) {
+  document.getElementById('vStatus').classList.toggle('hidden', v !== 'status');
+  document.getElementById('vThread').classList.toggle('hidden', v !== 'thread');
+  document.getElementById('bStatus').classList.toggle('on', v === 'status');
+  document.getElementById('bThread').classList.toggle('on', v === 'thread');
+}
+</script>
+</body>
+</html>

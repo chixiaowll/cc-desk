@@ -47,6 +47,17 @@ final class BotsModel: ObservableObject {
     @Published private(set) var items: [BotItem] = []
     @Published private(set) var runs: [BotRun] = []
     @Published private(set) var itemComments: [BotItemComment] = []
+    /// 选中单所在那件事的全部单（含它自己），按树排好。
+    @Published private(set) var itemThread: [BotItemThreads.Entry] = []
+
+    /// 左栏最上面的「全部单子」：所有机器人的单在一张表里（选中它时 selection 是这个值）。
+    static let boardID = "\u{1}board"
+    var showingBoard: Bool { selection == Self.boardID }
+    enum BoardTab: Hashable { case open, closed, all }
+    @Published var boardTab: BoardTab = .open
+    @Published var boardBot: String?
+    @Published var boardQuery = ""
+    @Published var boardByThread = false
     @Published private(set) var itemEvents: [BotItemEvent] = []
     /// 选中机器人家目录最近的提交（记忆、SOUL 的改动）：哈希、时间、说明、改了哪些文件。
     @Published private(set) var history: [Commit] = []
@@ -136,7 +147,10 @@ final class BotsModel: ObservableObject {
             var history: [Commit] = []
             var services: [BotServices.Status] = []
             var conversations: [BotDatabase.Conversation] = []
-            if let selected, let home = homes.first(where: { $0.name == selected }) {
+            if selected == Self.boardID {
+                items = db.items(.init(statuses: BotDatabase.Filter.openStatuses, limit: 500))
+                    + db.items(.init(statuses: [.done, .canceled], limit: 300))
+            } else if let selected, let home = homes.first(where: { $0.name == selected }) {
                 conversations = db.conversations(bot: selected)
                 services = self.serviceManager.status(home)
                 items = db.items(.init(bot: selected, statuses: BotDatabase.Filter.openStatuses, limit: 200))
@@ -160,7 +174,7 @@ final class BotsModel: ObservableObject {
                 self.history = history
                 self.services = services
                 self.conversations = conversations
-                if self.selection == nil, self.showsDetail, let first = summaries.first { self.selection = first.id }
+                if self.selection == nil, self.showsDetail, !summaries.isEmpty { self.selection = Self.boardID }
                 self.loadItemDetail()
             }
         }
@@ -184,21 +198,51 @@ final class BotsModel: ObservableObject {
     }
 
     private func loadItemDetail() {
-        guard let id = selectedItem else { itemComments = []; itemEvents = []; return }
+        guard let id = selectedItem else { itemComments = []; itemEvents = []; itemThread = []; return }
         queue.async { [weak self] in
             guard let self, let db = self.database() else { return }
             let comments = db.comments(id)
             let events = db.events(id)
+            let thread = BotItemThreads.group(db.sameThread(id)).first?.entries ?? []
             DispatchQueue.main.async {
                 guard self.selectedItem == id else { return }
                 self.itemComments = comments
                 self.itemEvents = events
+                self.itemThread = thread
             }
         }
     }
 
     func item(_ id: Int64) -> BotItem? {
         needsYou.first { $0.id == id } ?? items.first { $0.id == id } ?? historyItems.first { $0.id == id }
+            ?? itemThread.first { $0.item.id == id }?.item
+    }
+
+    /// 总表里按当前页签、机器人、搜索词筛过的单。
+    var boardItems: [BotItem] {
+        let q = boardQuery.trimmingCharacters(in: .whitespaces).lowercased()
+        return items.filter { item in
+            switch boardTab {
+            case .open: if item.status.isClosed { return false }
+            case .closed: if !item.status.isClosed { return false }
+            case .all: break
+            }
+            if let b = boardBot, item.bot != b, item.assignee != b { return false }
+            guard !q.isEmpty else { return true }
+            return [item.title, item.question, item.waitReason, item.doneMeans, item.source.url, item.bot, item.assignee]
+                .compactMap { $0?.lowercased() }.contains { $0.contains(q) }
+        }
+    }
+
+    var boardCounts: (open: Int, closed: Int) {
+        (items.filter { !$0.status.isClosed }.count, items.filter(\.status.isClosed).count)
+    }
+
+    func summary(_ bot: String) -> Summary? { bots.first { $0.id == bot } }
+
+    func openURL(_ raw: String?) {
+        guard let raw, let url = URL(string: raw) else { return }
+        NSWorkspace.shared.open(url)
     }
 
     static let historyPage = 50
@@ -224,19 +268,29 @@ final class BotsModel: ObservableObject {
     // MARK: 主人的操作
 
     /// 回答一张等你的单：写成评论，单子回到「进行中」。阶段 3 的运行器做好后会顺带叫醒机器人。
+    /// 回答一张等你的单：单子回到「进行中」，答复写成评论，并叫醒管这张单的机器人接着做。
     func answer(_ id: Int64, text: String) {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty else { return }
         write { db in
-            try db.comment(id, author: "owner", text: body)
             if db.item(id)?.status == .needsYou { try db.setStatus(id, .open, actor: "owner") }
         }
+        comment(id, text: body)
     }
 
+    /// 主人的评论走 ccdesk 的同一条路：记下来，并叫醒管这张单的机器人。
     func comment(_ id: Int64, text: String) {
         let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !body.isEmpty else { return }
-        write { db in try db.comment(id, author: "owner", text: body) }
+        queue.async { [weak self] in
+            var env = ProcessInfo.processInfo.environment
+            for k in ["CC_DESK_BOT", "CC_DESK_CONVERSATION", "CC_DESK_RUN", "CC_DESK_SOURCE", "CC_DESK_SOURCE_URL", "CC_DESK_FROM"] { env[k] = nil }
+            let out = BotCLI(env: env).item(["comment", String(id), "--text", body])
+            DispatchQueue.main.async {
+                self?.lastError = out.code == 0 ? nil : out.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+                self?.refresh()
+            }
+        }
     }
 
     func close(_ id: Int64, done: Bool, reason: String? = nil) {

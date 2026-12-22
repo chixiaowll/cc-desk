@@ -44,6 +44,21 @@ enum BotsSelfTest {
                     to: out.appendingPathComponent("bots-window-info.png")) && ok
         ok = render(StripPreview(bots: model).uiScaleRoot(), size: NSSize(width: 280, height: 120), appearance: .aqua,
                     to: out.appendingPathComponent("bots-strip.png")) && ok
+        // 单子总表：按状态（浅色 / 深色）和按事情。
+        model.selection = BotsModel.boardID
+        model.refresh()
+        spin(1.0)
+        model.selectedItem = model.items.first(where: { $0.status == .needsYou })?.id
+        spin(0.6)
+        ok = !model.boardItems.isEmpty && ok
+        for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", NSAppearance.Name.darkAqua)] {
+            ok = render(BotsView(bots: model).uiScaleRoot(), size: NSSize(width: 1180, height: 720), appearance: appearance,
+                        to: out.appendingPathComponent("bots-board-\(name).png")) && ok
+        }
+        model.boardByThread = true
+        spin(0.3)
+        ok = render(BotsView(bots: model).uiScaleRoot(), size: NSSize(width: 1180, height: 720), appearance: .aqua,
+                    to: out.appendingPathComponent("bots-board-thread.png")) && ok
         print(ok ? "bots selftest: all passed" : "bots selftest: failed")
         return ok
     }

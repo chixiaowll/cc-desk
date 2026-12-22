@@ -234,6 +234,11 @@ public struct BotCLI {
     /// - 派单的在单上评论（追问）：叫醒负责人。
     /// 主人在命令行里改不叫醒谁（App 里回答「等你」另有处理）。
     func withHandOff(_ line: String, _ db: BotDatabase, _ id: Int64, event: String) -> String {
+        // 主人在单子上评论 / 回答：叫醒管这张单的（派出去的找负责人，自己的回到原来的对话）。
+        if currentBot == nil, event == "commented", let item = db.item(id), !item.status.isClosed {
+            let (target, key) = item.assignee.map { ($0, "item:\(id)") } ?? (item.bot, item.source.conversation ?? "item:\(id)")
+            return wakeLater(target, key: key, text: ownerReplyBrief(item, db), itemID: id) ? line + "\n已叫醒 \(target)" : line + "\n叫醒 \(target) 没成功"
+        }
         guard let item = db.item(id), let me = currentBot, let assignee = item.assignee else { return line }
         let target: String, key: String, brief: String
         if event == "assigned" {
@@ -264,6 +269,17 @@ public struct BotCLI {
 
         按你的职责做。结论和证据写进单子再关单：`ccdesk item done \(item.id) --note '<结论、证据、建议怎么回复>'`（关单会叫醒 \(item.bot)）。
         缺信息：`ccdesk item comment \(item.id) --text '<要问什么>'`（会叫醒 \(item.bot)）。要主人决定：`ccdesk item ask \(item.id) --question '…'`。
+        """
+    }
+
+    func ownerReplyBrief(_ item: BotItem, _ db: BotDatabase) -> String {
+        """
+        [单子 #\(item.id) 主人在单子上回复了] \(item.title)
+        完成标准：\(item.doneMeans ?? "（没写，按标题理解）")
+        单子上的评论（最后一条是主人刚说的）：
+        \(recentComments(item.id, db))
+
+        按主人说的接着做；主人本人的话就是指令，不用再问。做完 `ccdesk item done \(item.id) --note '<结论>'`。
         """
     }
 

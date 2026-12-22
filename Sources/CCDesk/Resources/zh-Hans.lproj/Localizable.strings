@@ -1142,3 +1142,29 @@
 "bots.chat.new" = "新对话";
 "bots.chat.window" = "打开机器人窗口";
 "bots.chat.new.help" = "和它开一个新对话，当面交代事情";
+
+/* 单子总表 */
+"board.title" = "全部单子";
+"board.empty" = "没有单子";
+"board.byStatus" = "按状态";
+"board.byThread" = "按事情";
+"board.tab.open" = "开着 %d";
+"board.tab.closed" = "已关 %d";
+"board.tab.all" = "全部 %d";
+"board.search" = "搜标题、问题、来源…";
+"board.allBots" = "全部";
+"board.group.you" = "要你处理";
+"board.group.you.hint" = "· 不处理就一直停着";
+"board.group.open.hint" = "· 机器人在做";
+"board.group.waiting.hint" = "· 等外面的事，不用你管";
+"board.group.closed" = "已关";
+"board.thread.count" = "%d 张单";
+"board.openSource" = "打开来源 ↗";
+"board.thread.slack" = "Slack：%@";
+"board.replyInSlack" = "去 thread 回复 ↗";
+"board.handoff" = "%@ → %@";
+"board.checking" = "每 5 分钟检查";
+"board.until" = "等到 %@";
+"board.pill.slack" = "Slack 等你回";
+"board.sameThread" = "同一件事的单";
+"board.count.you" = "要你处理 %d";

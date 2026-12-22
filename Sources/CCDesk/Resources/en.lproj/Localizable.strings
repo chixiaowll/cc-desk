@@ -1142,3 +1142,29 @@
 "bots.chat.new" = "New Chat";
 "bots.chat.window" = "Open Bots Window";
 "bots.chat.new.help" = "Start a new chat with this bot";
+
+/* 单子总表 */
+"board.title" = "All items";
+"board.empty" = "No items";
+"board.byStatus" = "By status";
+"board.byThread" = "By thread";
+"board.tab.open" = "Open %d";
+"board.tab.closed" = "Closed %d";
+"board.tab.all" = "All %d";
+"board.search" = "Search title, question, source…";
+"board.allBots" = "All";
+"board.group.you" = "Needs you";
+"board.group.you.hint" = "· stays stuck until you act";
+"board.group.open.hint" = "· a bot is on it";
+"board.group.waiting.hint" = "· waiting on something external";
+"board.group.closed" = "Closed";
+"board.thread.count" = "%d items";
+"board.openSource" = "Open source ↗";
+"board.thread.slack" = "Slack: %@";
+"board.replyInSlack" = "Reply in thread ↗";
+"board.handoff" = "%@ → %@";
+"board.checking" = "checked every 5 min";
+"board.until" = "until %@";
+"board.pill.slack" = "Awaiting your Slack reply";
+"board.sameThread" = "Same thread";
+"board.count.you" = "%d need you";
