@@ -102,6 +102,17 @@ public struct BotRunner {
         return nil
     }
 
+    /// 干不过来了（到了每小时叫醒上限，或者排队等太久）：给主人开一张「等你」的单，同一时段的并到一张上，记下没叫醒的是哪件事。
+    /// 没叫醒的单子不会丢：tick 定期看进度时会再叫它。
+    static func reportOverload(_ home: BotHome, db: BotDatabase, key: String, why: String) {
+        var new = BotDatabase.NewItem(title: "\((home.config.title.isEmpty ? home.name : home.config.title)) 干不过来了", source: .init(kind: "system", conversation: key))
+        new.status = .needsYou
+        new.question = "\((home.config.title.isEmpty ? home.name : home.config.title)) 有活没接上：\(why)。要不要调大它的 bot.toml [budget]（concurrent 同时几个、wakes_per_hour 每小时几次），或者先停掉一些？没接上的单定期看进度时会再叫它。"
+        new.dedupeKey = "overload"
+        guard let (item, created) = try? db.add(new, bot: home.name, actor: "system") else { return }
+        try? db.comment(item.id, author: "system", text: (created ? "" : "又一次：") + "没叫醒 \(key)（\(why)）")
+    }
+
     /// 机器人 / 全局同时运行上限（只算进程还活着的）：满了返回原因（排队等）。
     func busy(_ home: BotHome, db: BotDatabase) -> String? {
         let recent = db.runs(bot: home.name, limit: 100)
@@ -144,10 +155,17 @@ public struct BotRunner {
 
         let lock = Self.lockConversation(bot: home.name, key: req.key)
         defer { if lock >= 0 { flock(lock, LOCK_UN); close(lock) } }
-        if let why = overBudget(home, db: db, now: cli.now()) { return failed("没有叫醒：\(why)", code: 3) }
+        if let why = overBudget(home, db: db, now: cli.now()) {
+            Self.reportOverload(home, db: db, key: req.key, why: why)
+            return failed("没有叫醒：\(why)", code: 3)
+        }
         var waited: TimeInterval = 0
         while let why = busy(home, db: db) {
-            if waited >= maxQueueWait { return failed("没有叫醒：排队 \(Int(waited / 60)) 分钟还是满的（\(why)）", code: 3) }
+            if waited >= maxQueueWait {
+                let reason = "排队 \(Int(waited / 60)) 分钟还是满的（\(why)）"
+                Self.reportOverload(home, db: db, key: req.key, why: reason)
+                return failed("没有叫醒：\(reason)", code: 3)
+            }
             sleep(3)
             waited += 3
         }

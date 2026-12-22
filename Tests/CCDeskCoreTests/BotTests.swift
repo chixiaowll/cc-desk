@@ -659,6 +659,19 @@ final class BotCLITests: XCTestCase {
         XCTAssertEqual(try cli().openDatabase().item(2)?.status, .needsYou)
     }
 
+    func testOverloadOpensOneNeedsYouItem() throws {
+        _ = cli().bot(["init", "开发"])
+        let home = try XCTUnwrap(try BotHome.named("开发", root: root))
+        let db = try cli().openDatabase()
+        BotRunner.reportOverload(home, db: db, key: "item:3", why: "到上限了")
+        BotRunner.reportOverload(home, db: db, key: "item:4", why: "排队太久")
+        let items = db.items(.init(bot: "开发", statuses: [.needsYou], limit: 10))
+        XCTAssertEqual(items.count, 1, "同一段时间的并到一张")
+        XCTAssertTrue(items[0].title.contains("干不过来了"))
+        let text = db.comments(items[0].id).map(\.text).joined(separator: "\n")
+        XCTAssertTrue(text.contains("item:3") && text.contains("item:4"), text)
+    }
+
     func testCommitSkipsBigFiles() throws {
         XCTAssertEqual(cli().bot(["init", "资料"]).code, 0)
         let dir = root.appendingPathComponent("资料")
