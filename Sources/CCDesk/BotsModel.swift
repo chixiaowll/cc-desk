@@ -11,6 +11,8 @@ final class BotsModel: ObservableObject {
         var open: Int
         var waiting: Int
         var needsYou: Int
+        /// 在 Slack thread 里等主人回复的（主人亲自交代的事，萧何在 thread 里问了）：只提醒，不算「需要你」。
+        var replyYou: Int = 0
         var lastRun: BotRun?
         var mode: BotMode = .assist
         var modeWhy: String = ""
@@ -120,6 +122,7 @@ final class BotsModel: ObservableObject {
                 }
                 summaries.append(Summary(home: home, open: open.filter { $0.status == .open }.count,
                                          waiting: open.filter { $0.status == .waiting }.count, needsYou: needs.filter { !BotsModel.askedInSlack($0) }.count,
+                                         replyYou: needs.filter { BotsModel.askedInSlack($0) }.count,
                                          lastRun: recent.first, mode: mode.mode, modeWhy: mode.why,
                                          residentDown: down, active: active))
             }

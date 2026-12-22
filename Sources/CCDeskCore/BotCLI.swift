@@ -277,7 +277,8 @@ public struct BotCLI {
         case "needs_you":
             what = "在问主人：\(item.question ?? "")"
                 + (item.source.from == Self.ownerFrom && (item.source.conversation ?? "").hasPrefix("inbox:slack:")
-                   ? "\n这是主人在 Slack 亲自交代的事：在主人那条消息的 thread 里问他（以 🤖 开头，一句话能拍板），他在 thread 里的回复会转给你；不要把收件箱改成「需要你」。" : "")
+                   ? "\n这是主人在 Slack 亲自交代的事：在主人那条消息的 thread 里问他（以 🤖 开头，一句话能拍板），他在 thread 里的回复会转给你；不要把收件箱改成「需要你」。"
+                       + "\n问完" + "开一张「等你回」的单记下（只是提醒，不进「需要你」、不卡流程）：`ccdesk item add --title '等主人回：<一句话问题>' --status needs_you --question '<问题>' --source-url '<thread 链接>' --conversation '<这条 thread 的对话键 inbox:slack:…>' --from owner`；原来那张单的等待原因里不要再写「等主人定」。主人回了就关掉这张：`ccdesk item done <编号> --note '<主人的答复>'`。" : "")
         case "waiting": what = "在等：\(item.waitReason ?? "")"
         default: what = "在单子上评论了"
         }

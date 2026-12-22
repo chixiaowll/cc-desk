@@ -91,6 +91,7 @@ enum BotsSummaryText {
     static func line(_ s: BotsModel.Summary) -> String {
         var parts: [String] = []
         if s.needsYou > 0 { parts.append(L("bots.count.needsYou", s.needsYou)) }
+        if s.replyYou > 0 { parts.append(L("bots.count.replyYou", s.replyYou)) }
         if s.open > 0 { parts.append(L("bots.count.open", s.open)) }
         if s.waiting > 0 { parts.append(L("bots.count.waiting", s.waiting)) }
         if parts.isEmpty { parts.append(L("bots.count.idle")) }

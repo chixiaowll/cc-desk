@@ -245,6 +245,7 @@ struct SidebarTopBlocks: View {
         var parts: [String] = [running ? L("sidebar.bots.running") : L("bots.count.idle")]
         if !s.residentDown.isEmpty { parts.insert(L("bots.services.down", s.residentDown.joined(separator: "、")), at: 0) }
         if s.needsYou > 0 { parts.append(L("bots.count.needsYou", s.needsYou)) }
+        if s.replyYou > 0 { parts.append(L("bots.count.replyYou", s.replyYou)) }
         if s.open > 0 { parts.append(L("bots.count.open", s.open)) }
         if s.waiting > 0 { parts.append(L("bots.count.waiting", s.waiting)) }
         return parts.joined(separator: " · ")
