@@ -52,7 +52,8 @@ public struct BotRunner {
     public var projectsRoot: URL
     /// 同时运行满了时排队：每次等多久（测试里换掉）、最多等多久。
     public var sleep: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }
-    public var maxQueueWait: TimeInterval = 600
+    public var maxQueueWait: TimeInterval = 4 * 3600
+    static let overloadNotice: TimeInterval = 600
 
     public init(cli: BotCLI, emit: @escaping (String) -> Void = { print($0); fflush(stdout) },
                 claudePath: @escaping () -> String? = BotRunner.findClaude,
@@ -155,19 +156,18 @@ public struct BotRunner {
 
         let lock = Self.lockConversation(bot: home.name, key: req.key)
         defer { if lock >= 0 { flock(lock, LOCK_UN); close(lock) } }
-        if let why = overBudget(home, db: db, now: cli.now()) {
-            Self.reportOverload(home, db: db, key: req.key, why: why)
-            return failed("没有叫醒：\(why)", code: 3)
-        }
+        // 忙不过来（同时在跑的满了，或者这一小时叫醒次数用完了）就排队等空出来，不丢活。
+        // 等超过 10 分钟提醒主人一次（「干不过来了」），接着等；等满 maxQueueWait 还没轮到才放弃（定期看进度时会再叫）。
         var waited: TimeInterval = 0
-        while let why = busy(home, db: db) {
-            if waited >= maxQueueWait {
-                let reason = "排队 \(Int(waited / 60)) 分钟还是满的（\(why)）"
-                Self.reportOverload(home, db: db, key: req.key, why: reason)
-                return failed("没有叫醒：\(reason)", code: 3)
+        var reported = false
+        while let why = overBudget(home, db: db, now: cli.now()) ?? busy(home, db: db) {
+            if waited >= Self.overloadNotice, !reported {
+                Self.reportOverload(home, db: db, key: req.key, why: "\(why)，已排队 \(Int(waited / 60)) 分钟")
+                reported = true
             }
-            sleep(3)
-            waited += 3
+            if waited >= maxQueueWait { return failed("没有叫醒：排队 \(Int(waited / 60)) 分钟还没轮到（\(why)）", code: 3) }
+            sleep(5)
+            waited += 5
         }
 
         // 准备（和 bot prepare 同一套）

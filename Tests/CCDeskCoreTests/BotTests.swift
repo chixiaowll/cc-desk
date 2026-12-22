@@ -841,10 +841,16 @@ final class BotRunnerTests: XCTestCase {
         try (try String(contentsOf: toml, encoding: .utf8)) .appending("\n[budget]\nwakes_per_hour = 1\n")
             .write(to: toml, atomically: true, encoding: .utf8)
         XCTAssertTrue(runner().wake(BotRunner.Request(bot: "开发", key: "k", text: "一")).ok)
-        let second = runner().wake(BotRunner.Request(bot: "开发", key: "k", text: "二"))
+        var r = runner()
+        var naps = 0
+        r.sleep = { _ in naps += 1 }
+        r.maxQueueWait = 900
+        let second = r.wake(BotRunner.Request(bot: "开发", key: "k", text: "二"))
         XCTAssertFalse(second.ok)
         XCTAssertEqual(second.exitCode, 3)
         XCTAssertTrue(second.error?.contains("到上限") ?? false)
+        XCTAssertEqual(naps, 180, "叫醒次数用完了也是排队等，不是马上拒绝")
+        XCTAssertTrue(cli().item(["list", "--bot", "开发"]).stdout.contains("干不过来了"), "等超过 10 分钟提醒主人")
     }
 
     func testQueuesWhenBusy() throws {
@@ -860,7 +866,7 @@ final class BotRunnerTests: XCTestCase {
         let blocked = r.wake(BotRunner.Request(bot: "开发", key: "k", text: "一"))
         XCTAssertEqual(blocked.exitCode, 3)
         XCTAssertTrue(blocked.error?.contains("排队") ?? false, blocked.error ?? "")
-        XCTAssertEqual(naps, 3, "满了是排队等，不是马上拒绝")
+        XCTAssertEqual(naps, 2, "满了是排队等，不是马上拒绝")
         r.sleep = { _ in try? db.endRun(other, status: "ok", summary: nil) }  // 等的时候那个跑完了
         XCTAssertTrue(r.wake(BotRunner.Request(bot: "开发", key: "k", text: "二")).ok)
     }
