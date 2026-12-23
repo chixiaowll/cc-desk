@@ -374,6 +374,69 @@ final class BotCLITests: XCTestCase {
                       spawn: { [unowned self] command, _ in self.spawned.append(command); return true })
     }
 
+    // MARK: 从会话里派活
+
+    private func session(alive: Bool = true, terminal: String = "T1", onPause: @escaping () -> Void = {}) -> BotCLI {
+        var c = cli()
+        c.env["CC_DESK_TERMINAL_ID"] = terminal
+        c.sessionAlive = { alive }
+        c.pause = { _ in onPause() }
+        return c
+    }
+
+    func testSessionHandsOffAndWaitsForTheResult() throws {
+        _ = cli().bot(["init", "查问题"])
+        let out = session { [unowned self] in
+            var bot = self.cli(bot: "查问题")
+            bot.isAlive = { $0 == getpid() }
+            bot.postInbox = { _ in XCTFail("有人在等，不进收件箱") }
+            XCTAssertTrue(bot.item(["done", "1", "--note", "是配置没生效"]).stdout.contains("结果会送回派活的会话"))
+        }.item(["add", "--to", "查问题", "--title", "查日志", "--note", "背景", "--wait"])
+        XCTAssertEqual(out.code, 0, out.stderr)
+        XCTAssertTrue(out.stdout.contains("[单子 #1] 查问题 做完了"), out.stdout)
+        XCTAssertTrue(out.stdout.contains("是配置没生效"))
+        XCTAssertEqual(spawned.count, 1)
+        XCTAssertTrue(spawned[0].contains("--key 'item:1'"))
+        XCTAssertTrue(spawned[0].contains("-u CC_DESK_TERMINAL_ID"), "机器人不能以为自己在那个会话里")
+        XCTAssertTrue(spawned[0].hasSuffix(") &"), "会话关了机器人照样做完")
+        XCTAssertNil(try BotDatabase(url: dbURL).item(1)?.source.from, "会话派的不算主人本人的指令")
+    }
+
+    func testQuestionComesBackAndTheAnswerContinues() throws {
+        _ = cli().bot(["init", "查问题"])
+        let asked = session { [unowned self] in _ = self.cli(bot: "查问题").item(["ask", "1", "--question", "哪个环境？"]) }
+            .item(["add", "--to", "查问题", "--title", "查日志", "--wait"])
+        XCTAssertTrue(asked.stdout.contains("有问题要问：哪个环境？"), asked.stdout)
+        let done = session { [unowned self] in
+            XCTAssertEqual(try? BotDatabase(url: self.dbURL).item(1)?.status, .open)
+            _ = self.cli(bot: "查问题").item(["done", "1", "--note", "好了"])
+        }.item(["comment", "1", "--text", "线上", "--wait"])
+        XCTAssertTrue(done.stdout.contains("做完了"), done.stdout)
+        XCTAssertEqual(spawned.count, 2, "答复会叫醒它接着做")
+    }
+
+    func testNobodyWaitingPutsTheResultInTheInbox() throws {
+        _ = cli().bot(["init", "查问题", "--title", "狄仁杰"])
+        XCTAssertEqual(session(alive: false).item(["add", "--to", "查问题", "--title", "查日志", "--wait"]).code, 1, "会话没了就不等")
+        var bot = cli(bot: "查问题")
+        var posted: [InboxItem] = []
+        bot.isAlive = { _ in false }
+        bot.postInbox = { posted.append($0) }
+        _ = bot.item(["ask", "1", "--question", "哪个环境？"])
+        XCTAssertEqual(posted, [], "要问的本来就在「需要你」里")
+        _ = bot.item(["done", "1", "--note", "是配置没生效"])
+        XCTAssertEqual(posted.map(\.title), ["狄仁杰做完了：查日志"])
+        XCTAssertEqual(posted.first?.terminalID, "T1")
+        XCTAssertTrue(posted.first?.body.contains("是配置没生效") ?? false)
+    }
+
+    func testSessionHandOffIsNotForBots() {
+        _ = cli().bot(["init", "查问题"])
+        XCTAssertEqual(cli(bot: "查问题").item(["add", "--to", "查问题", "--title", "x"]).code, 1)
+        XCTAssertEqual(cli(bot: "查问题").item(["watch", "1"]).code, 1)
+        XCTAssertEqual(session().item(["add", "--to", "没有的", "--title", "x"]).code, 1)
+    }
+
     func testInitListAndGitCommit() throws {
         let out = cli().bot(["init", "值班助手", "--title", "值班 AI 助手"])
         XCTAssertEqual(out.code, 0, out.stderr)

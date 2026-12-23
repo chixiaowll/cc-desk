@@ -146,7 +146,7 @@ public enum LaunchSpec {
     }
 
     /// 会话级 Claude Code / Codex 变量：进程特有，不应被子终端继承。
-    private static let sessionScopedDenylist: Set<String> = [
+    static let sessionScopedDenylist: Set<String> = [
         "CODEX_THREAD_ID",
         "CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN",
         "CLAUDE_CODE_EXECPATH", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_CHILD_SESSION",

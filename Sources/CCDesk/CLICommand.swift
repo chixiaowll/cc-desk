@@ -53,7 +53,10 @@ enum CLICommand {
         case "inbox": return inbox(Array(args.dropFirst()))
         case "notify": return notify(Array(args.dropFirst()))
         case "group": return group(Array(args.dropFirst()))
-        case "item": return emit(BotCLI().item(Array(args.dropFirst())))
+        case "item":
+            var cli = BotCLI()
+            if args.contains("--wait") || args.dropFirst().first == "watch" { cli.sessionAlive = BotCLI.ancestorsAliveCheck() }
+            return emit(cli.item(Array(args.dropFirst())))
         case "bot": return emit(BotCLI().bot(Array(args.dropFirst())))
         case "-h", "--help", "help":
             print(usage)

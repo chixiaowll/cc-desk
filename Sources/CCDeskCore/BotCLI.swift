@@ -23,6 +23,11 @@ public struct BotCLI {
     public var services = BotServiceManager()
     /// 跑单子上的检查命令（`item wait --check`）：zsh 登录 shell，限时。返回退出码和输出。测试里换成假的。
     public var runCheck: (_ command: String, _ cwd: URL?) -> (code: Int32, output: String) = BotCLI.runCheckDefault
+    /// 等结果（`--wait`）用的：隔一会儿看一次、派活的会话还在不在、没人等时放进收件箱。测试里换成假的。
+    public var pause: (TimeInterval) -> Void = { Thread.sleep(forTimeInterval: $0) }
+    public var sessionAlive: () -> Bool = { true }
+    public var isAlive: (Int32) -> Bool = BotCLI.isAliveDefault
+    public var postInbox: (InboxItem) -> Void = BotCLI.postInboxDefault
 
     public init(env: [String: String] = ProcessInfo.processInfo.environment,
                 root: URL? = nil,
@@ -47,7 +52,7 @@ public struct BotCLI {
         return b
     }
 
-    private var actor: String { currentBot ?? "owner" }
+    var actor: String { currentBot ?? (sessionTerminal != nil ? "会话" : "owner") }
 
     // MARK: 参数
 
@@ -55,7 +60,7 @@ public struct BotCLI {
         var values: [String: [String]] = [:]
         var flags: Set<String> = []
         var positional: [String] = []
-        static let flagNames: Set<String> = ["--json", "--force", "--all", "--dry-run", "--record", "--stream", "--replies-via-tool"]
+        static let flagNames: Set<String> = ["--json", "--force", "--all", "--dry-run", "--record", "--stream", "--replies-via-tool", "--wait"]
 
         init?(_ args: [String]) {
             var i = 0
@@ -86,8 +91,8 @@ public struct BotCLI {
         return nil
     }
 
-    private func ok(_ s: String) -> Output { Output(code: 0, stdout: s.hasSuffix("\n") || s.isEmpty ? s : s + "\n", stderr: "") }
-    private func fail(_ s: String, code: Int32 = 1) -> Output { Output(code: code, stdout: "", stderr: s + "\n") }
+    func ok(_ s: String) -> Output { Output(code: 0, stdout: s.hasSuffix("\n") || s.isEmpty ? s : s + "\n", stderr: "") }
+    func fail(_ s: String, code: Int32 = 1) -> Output { Output(code: code, stdout: "", stderr: s + "\n") }
 
     // MARK: ccdesk item
 
@@ -111,7 +116,16 @@ public struct BotCLI {
                 if let item = db.item(id), item.status == .needsYou, currentBot == item.bot, env["CC_DESK_FROM"] == Self.ownerFrom {
                     _ = try db.setStatus(id, .open, actor: actor, asBot: currentBot)
                 }
-                return ok(withHandOff("#\(id) 已评论", db, id, event: "commented"))
+                // 派活的会话回答了它问的：单子回到「进行中」，不再挂在「需要你」。
+                if sessionTerminal != nil, let item = db.item(id), item.status == .needsYou, Self.sessionLink(item) != nil {
+                    try db.setStatus(id, .open, actor: actor)
+                }
+                let commented = withHandOff("#\(id) 已评论", db, id, event: "commented")
+                return a.has("--wait") && currentBot == nil ? try watchItem(db, id) : ok(commented)
+            case "watch":
+                guard currentBot == nil else { return fail("机器人不用等：对方做完会叫醒你") }
+                guard let id = itemID(a) else { return fail("用法：ccdesk item watch <编号>", code: 2) }
+                return try watchItem(db, id)
             case "wait":
                 guard let id = itemID(a) else { return fail("用法：ccdesk item wait <编号> --reason …", code: 2) }
                 var item = try db.setStatus(id, .waiting, actor: actor, asBot: currentBot, reason: a.value("--reason"))
@@ -179,7 +193,12 @@ public struct BotCLI {
     }
 
     private func itemAdd(_ db: BotDatabase, _ a: Args) throws -> Output {
-        guard let bot = currentBot ?? a.value("--bot") else { return fail("要用 --bot 说明是哪个机器人的单", code: 2) }
+        let to = a.value("--to")
+        if let to {
+            if currentBot != nil { return fail("--to 是会话派活用的；你派给别的机器人用 --assign") }
+            if let why = checkAssignee(to) { return fail(why) }
+        }
+        guard let bot = currentBot ?? to ?? a.value("--bot") else { return fail("要用 --bot 说明是哪个机器人的单", code: 2) }
         if currentBot != nil, let other = a.value("--bot"), other != currentBot {
             return fail("你只能给自己开单（你是 \(currentBot!)）")
         }
@@ -212,6 +231,15 @@ public struct BotCLI {
             try db.comment(item.id, author: actor, text: note, asBot: currentBot)  // 同一件事又来了：补充评论给负责人
             line = withHandOff(line, db, item.id, event: "commented")
         }
+        if to != nil, created {
+            if let note = text(a, "note"), !note.isEmpty { try db.comment(item.id, author: actor, text: note) }
+            item = try db.link(item.id, BotItem.Link(kind: Self.sessionKind, value: sessionTerminal ?? "-"), actor: actor)
+            guard wakeLater(bot, key: "item:\(item.id)", text: sessionBrief(item, db, followUp: false), itemID: item.id) else {
+                return fail(line + "\n叫醒 \(bot) 没成功")
+            }
+            line += "\n已叫醒 \(bot)"
+        }
+        if to != nil, a.has("--wait") { return try watchItem(db, item.id) }
         if a.has("--json") { return ok(BotDatabase.encode(item)) }
         return ok(line)
     }
@@ -237,8 +265,10 @@ public struct BotCLI {
         // 主人在单子上评论 / 回答：叫醒管这张单的（派出去的找负责人，自己的回到原来的对话）。
         if currentBot == nil, event == "commented", let item = db.item(id), !item.status.isClosed {
             let (target, key) = item.assignee.map { ($0, "item:\(id)") } ?? (item.bot, item.source.conversation ?? "item:\(id)")
-            return wakeLater(target, key: key, text: ownerReplyBrief(item, db), itemID: id) ? line + "\n已叫醒 \(target)" : line + "\n叫醒 \(target) 没成功"
+            let brief = sessionTerminal != nil ? sessionBrief(item, db, followUp: true) : ownerReplyBrief(item, db)
+            return wakeLater(target, key: key, text: brief, itemID: id) ? line + "\n已叫醒 \(target)" : line + "\n叫醒 \(target) 没成功"
         }
+        if let item = db.item(id), let told = reportToSession(item, db, event: event) { return line + "\n" + told }
         guard let item = db.item(id), let me = currentBot, let assignee = item.assignee else { return line }
         let target: String, key: String, brief: String
         if event == "assigned" {
@@ -254,7 +284,7 @@ public struct BotCLI {
         return wakeLater(target, key: key, text: brief, itemID: id) ? line + "\n已叫醒 \(target)" : line + "\n叫醒 \(target) 没成功"
     }
 
-    private func recentComments(_ id: Int64, _ db: BotDatabase, limit: Int = 8) -> String {
+    func recentComments(_ id: Int64, _ db: BotDatabase, limit: Int = 8) -> String {
         let cs = db.comments(id).suffix(limit)
         return cs.isEmpty ? "（还没有）" : cs.map { "- \($0.author)：\($0.text)" }.joined(separator: "\n")
     }
@@ -312,7 +342,7 @@ public struct BotCLI {
     }
 
     /// 后台叫醒一个机器人：说明写进它家目录 tmp/，起 `ccdesk bot wake`（去掉「在机器人运行里」的环境变量）。
-    private func wakeLater(_ bot: String, key: String, text: String, itemID: Int64) -> Bool {
+    func wakeLater(_ bot: String, key: String, text: String, itemID: Int64) -> Bool {
         guard let home = (try? BotHome.named(bot, root: root)) ?? nil else { return false }
         let tmp = home.directory.appendingPathComponent("tmp", isDirectory: true)
         try? FileManager.default.createDirectory(at: tmp, withIntermediateDirectories: true)
@@ -323,8 +353,10 @@ public struct BotCLI {
         try? FileManager.default.createDirectory(at: home.directory.appendingPathComponent("logs"), withIntermediateDirectories: true)
         func q(_ s: String) -> String { "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'" }
         let command = "env -u CC_DESK_BOT -u CC_DESK_CONVERSATION -u CC_DESK_RUN -u CC_DESK_SOURCE -u CC_DESK_SOURCE_URL -u CC_DESK_FROM "
+            + (["CC_DESK_TERMINAL_ID"] + LaunchSpec.sessionScopedDenylist.sorted()).map { "-u \($0) " }.joined()
             + "\(q(cli)) bot wake \(q(bot)) --key \(q(key)) --source item --text-file \(q(file.path)) >> \(q(log)) 2>&1"
-        return spawn(command, home.directory)
+        // 会话派的：再套一层放到后台，和会话的进程脱开，会话关了它照样做完。
+        return spawn(sessionTerminal != nil ? "(\(command)) &" : command, home.directory)
     }
 
     /// 来源：命令行给的优先，其次是运行环境里的对话键和触发人。
@@ -972,10 +1004,13 @@ public struct BotCLI {
     usage: ccdesk item add --title T [--bot B] [--done-means …] [--status open|waiting|needs_you] [--reason …] [--question …]
                            [--due 'YYYY-MM-DD HH:MM'] [--dedupe KEY] [--tag …] [--pr|--worker|--url|--event …]
                            [--source … --source-url … --conversation … --from …] [--assign BOT] [--note …] [--json]
+           ccdesk item add --to BOT --title T [--done-means …] [--note 背景] --wait
+                                           （在你自己的会话里派给机器人：放后台跑，做完 / 有问题要问时退出并打印结果）
+           ccdesk item watch N             （接着等一张派出去的单）
            ccdesk item assign N BOT        派给别的机器人（叫醒它；它评论 / 做完会叫醒你）
            ccdesk item list [--bot B] [--status open,waiting,…|--all] [--search WORDS] [--conversation KEY] [--cursor N] [--limit N] [--json]
            ccdesk item show N [--json]
-           ccdesk item comment N --text …|--text-file F [--file PATH]…
+           ccdesk item comment N --text …|--text-file F [--file PATH]… [--wait]
            ccdesk item wait N --reason … [--due 'YYYY-MM-DD HH:MM'] [--check '只读命令，退出码 0 = 等的事发生了']…
                                            （--due：到点叫醒你，中间不打扰；--check：每 5 分钟跑一次，满足就叫醒你）
            ccdesk item ask N --question …   |   ccdesk item open N
