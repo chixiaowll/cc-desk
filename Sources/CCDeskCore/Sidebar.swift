@@ -52,7 +52,7 @@ public struct SidebarRow: Identifiable, Equatable, Sendable {
         if session.status == .unknown, session.host.isEmbedded, !session.kind.isAgent { return L("status.terminal") }
         if session.showsBackgroundWork { return L("status.workingBackground") }
         if session.status == .ended, session.asleep { return L("status.asleep") }
-        return session.status.label
+        return session.waitingKind?.label ?? session.status.label
     }
 
     /// 模型短名（如 "Fable 5.1"）；普通 shell 或还没有模型信息时为 nil。
@@ -282,7 +282,7 @@ public enum SidebarBuilder {
     }
 
     static func subtitle(_ s: AgentSession, ref: ProjectRef) -> String? {
-        if case .waiting(let reason) = s.status { return reason ?? L("status.waitingForInput") }
+        if let kind = s.waitingKind { return s.waitingDetail ?? kind.label }
         if case .missing = s.host { return s.cwd }
         if let branch = ref.branch { return branch }
         if ref.cwd != ref.root, ref.cwd.hasPrefix(ref.root + "/") {

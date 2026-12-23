@@ -66,7 +66,8 @@ extension AppModel: AssistantHost {
                                   approve: Bool) -> ApprovalNotification.Decision {
         let row = sidebarRow(rowID)
         var decision = ApprovalNotification.decide(expectedReason: expectedReason, expectedEpisode: expectedEpisode,
-                                                   host: row?.session.host, status: row?.session.status,
+                                                   host: row?.session.host,
+                                                   agent: row?.session.kind ?? .other, status: row?.session.status,
                                                    currentEpisode: waitingEpisodes.episode(rowID)?.id)
         let terminal = row?.session.host.terminalID.flatMap(pool.terminal)
         if decision == .apply, terminal == nil { decision = .gone }

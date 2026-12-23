@@ -36,7 +36,7 @@ extension AssistantToolbox {
                     return done(Self.failure("No transcript found for \(target.info.shortID); try read_screen"))
                 }
                 done(Self.text("Transcript of \(target.info.shortID) (\(target.info.dir), status " +
-                               "\(AssistantContext.statusCode(digest.status))), last \(turns) turn(s):\n" + digest.digest))
+                               "\(AssistantContext.statusCode(digest.status, agent: target.info.agent))), last \(turns) turn(s):\n" + digest.digest))
             }
         }
     }
@@ -187,10 +187,10 @@ extension AssistantToolbox {
         case .failure(let error): done(.failure(error))
         case .success(let (target, _)):
             // 不在等批准时回车会把输入框里的内容发出去，Esc 会打断 agent：一律不执行。
-            guard case .waiting(let reason) = target.row.session.status,
+            guard case .waiting(let reason) = target.row.session.status, target.row.session.acceptsApproval,
                   let episode = model.waitingEpisodes.episode(target.row.id) else {
                 return done(Self.failure("\(target.info.shortID) is not waiting for approval " +
-                                         "(status \(AssistantContext.statusCode(target.row.session.status)))"))
+                                         "(status \(AssistantContext.statusCode(target.row.session.status, agent: target.row.session.kind)))"))
             }
             // 刚主动播报过这个会话的等批准（设计 §14）：只批准用户听到的那个请求（同一次等待），请求已变就不执行。
             let announced = model.work.announcement(rowID: target.row.id)
@@ -209,7 +209,7 @@ extension AssistantToolbox {
             let question: String
             if !approve {
                 question = L("assistant.confirm.deny", target.name)
-            } else if let what = SpokenStatus.shorten(reason) {
+            } else if let what = SpokenStatus.shorten(target.row.session.waitingDetail) {
                 question = L("assistant.confirm.approveReason", target.name, what)
             } else {
                 question = L("assistant.confirm.approve", target.name)

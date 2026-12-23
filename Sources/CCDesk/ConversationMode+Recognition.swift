@@ -78,7 +78,7 @@ extension ConversationMode {
         }
         let now = ProcessInfo.processInfo.systemUptime
         utteranceStartedAt = startedAt
-        let waiting = target.flatMap(statusOf)?.isWaiting ?? false
+        let waiting = target.map(acceptsApproval) ?? false
         // 选中的会话没在等批准、但刚播报过某个后台会话要批准：「批准 / 拒绝」作用于那个会话。
         // 播报之前就开始说的话不算对它的回答。
         let announced = waiting ? nil : announcedApproval.flatMap { $0.isFresh(now: now) && startedAt >= $0.at ? $0 : nil }

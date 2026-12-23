@@ -70,7 +70,7 @@ public enum AssistantTools {
         AssistantToolSpec(
             name: "list_sessions",
             description: "List the sidebar sessions: id, title, dir, agent, status (waiting_for_approval includes " +
-                "what it wants), selected, embedded (false = runs in an external terminal: read-only, can be taken over), " +
+                "what it wants; waiting_for_answer = it asked the user a question), selected, embedded (false = runs in an external terminal: read-only, can be taken over), " +
                 "model (name + full id of the model it currently uses, when known).",
             readOnly: true),
         AssistantToolSpec(

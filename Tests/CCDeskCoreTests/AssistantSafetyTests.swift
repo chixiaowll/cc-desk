@@ -174,16 +174,16 @@ final class WaitingEpisodeTests: XCTestCase {
 
     func testDecideComparesEpisodes() {
         let host = SessionHost.embedded(terminalID: UUID())
-        XCTAssertEqual(ApprovalNotification.decide(expectedReason: "x", expectedEpisode: 3, host: host,
+        XCTAssertEqual(ApprovalNotification.decide(expectedReason: "x", expectedEpisode: 3, host: host, agent: .codex,
                                                    status: .waiting("x"), currentEpisode: 3), .apply)
-        XCTAssertEqual(ApprovalNotification.decide(expectedReason: "x", expectedEpisode: 3, host: host,
+        XCTAssertEqual(ApprovalNotification.decide(expectedReason: "x", expectedEpisode: 3, host: host, agent: .codex,
                                                    status: .waiting("x"), currentEpisode: 4), .reasonChanged)
-        XCTAssertEqual(ApprovalNotification.decide(expectedReason: nil, expectedEpisode: 3, host: host,
+        XCTAssertEqual(ApprovalNotification.decide(expectedReason: nil, expectedEpisode: 3, host: host, agent: .codex,
                                                    status: .waiting(nil), currentEpisode: nil), .reasonChanged)
-        XCTAssertEqual(ApprovalNotification.decide(expectedReason: "x", expectedEpisode: 3, host: host,
+        XCTAssertEqual(ApprovalNotification.decide(expectedReason: "x", expectedEpisode: 3, host: host, agent: .codex,
                                                    status: .waiting("y"), currentEpisode: 3), .reasonChanged)
         // 旧通知没有编号：只比较原因（兼容）。
-        XCTAssertEqual(ApprovalNotification.decide(expectedReason: "x", host: host, status: .waiting("x")), .apply)
+        XCTAssertEqual(ApprovalNotification.decide(expectedReason: "x", host: host, agent: .codex, status: .waiting("x")), .apply)
     }
 
     /// 推送时机为「总是」时，正看着的会话也交给推送（不用采集 presence）；系统通知仍不发。

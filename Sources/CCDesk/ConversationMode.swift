@@ -40,6 +40,8 @@ final class ConversationMode: NSObject, ObservableObject, @unchecked Sendable {
     let transcriber: Transcriber
     let selectedTerminalID: () -> UUID?
     let statusOf: (UUID) -> AgentStatus?
+    /// 说「批准 / 拒绝」对这个会话有没有意义（在提问时没有：回车会选中第一个选项）。
+    let acceptsApproval: (UUID) -> Bool
     private let recorder = ContinuousRecorder()
     private let output = SpeechOutput()
     let assistant: VoiceAssistant
@@ -87,7 +89,8 @@ final class ConversationMode: NSObject, ObservableObject, @unchecked Sendable {
 
     init(pool: TerminalPool, voice: VoiceInput, inputs: AssistantInputs, transcriber: Transcriber = WhisperTranscriber.shared,
          assistant: VoiceAssistant = VoiceAssistant(),
-         selectedTerminalID: @escaping () -> UUID?, statusOf: @escaping (UUID) -> AgentStatus?) {
+         selectedTerminalID: @escaping () -> UUID?, statusOf: @escaping (UUID) -> AgentStatus?,
+         acceptsApproval: @escaping (UUID) -> Bool) {
         self.pool = pool
         self.inputs = inputs
         self.assistant = assistant
@@ -95,6 +98,7 @@ final class ConversationMode: NSObject, ObservableObject, @unchecked Sendable {
         self.transcriber = transcriber
         self.selectedTerminalID = selectedTerminalID
         self.statusOf = statusOf
+        self.acceptsApproval = acceptsApproval
         super.init()
         output.onFinish = { [weak self] in self?.speechEnded() }
     }

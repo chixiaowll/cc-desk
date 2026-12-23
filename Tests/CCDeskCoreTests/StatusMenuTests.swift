@@ -26,7 +26,7 @@ final class StatusMenuTests: ZhHansTestCase {
     }
 
     func testEntryDetailAndTone() {
-        let waiting = StatusMenu.entry(for: row("w", .waiting("Bash")))
+        let waiting = StatusMenu.entry(for: row("w", .waiting("permission prompt")))
         XCTAssertEqual(waiting.detail, "等批准 · Claude")
         XCTAssertEqual(waiting.tone, .waiting)
         // 等批准优先于未读。
@@ -73,7 +73,7 @@ final class StatusMenuTests: ZhHansTestCase {
     }
 
     func testBadgeTooltip() {
-        XCTAssertEqual(StatusMenu.Badge(waiting: 2, unread: 1).tooltip, "CC Desk — 2 个等批准 · 1 个已完成未读")
+        XCTAssertEqual(StatusMenu.Badge(waiting: 2, unread: 1).tooltip, "CC Desk — 2 个等你 · 1 个已完成未读")
         XCTAssertEqual(StatusMenu.Badge(waiting: 0, unread: 0).tooltip, "CC Desk — 没有需要处理的会话")
         Localization.languageOverride = "en"
         XCTAssertEqual(StatusMenu.Badge(waiting: 1, unread: 0).tooltip, "CC Desk — 1 waiting")

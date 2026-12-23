@@ -213,13 +213,14 @@ public struct PushMessage: Equatable, Sendable {
         self.url = url
     }
 
-    /// 标题「<项目> · <会话标题>」（两者相同或项目为空时只写会话标题）；正文「等批准：<原因>」/「已完成」。
-    public static func make(kind: StatusEvent.Kind, project: String, sessionTitle: String, reason: String?) -> PushMessage {
+    /// 标题「<项目> · <会话标题>」（两者相同或项目为空时只写会话标题）；正文「等批准：<原因>」「等回答」/「已完成」。
+    public static func make(kind: StatusEvent.Kind, project: String, sessionTitle: String, reason: String?,
+                            waiting: WaitingKind = .approval) -> PushMessage {
         let session = SidebarBuilder.singleLine(sessionTitle, maxLength: titleLimit)
         let projectName = SidebarBuilder.singleLine(project, maxLength: titleLimit)
         let title = projectName.isEmpty || projectName == session ? session : "\(projectName) · \(session)"
         let status: PushStatus = kind == .needsInput ? .waiting : .finished
-        let statusText = kind == .needsInput ? L("status.waiting") : L("status.done")
+        let statusText = kind == .needsInput ? waiting.label : L("status.done")
         let short = reason.map { ApprovalNotification.body($0, limit: reasonLimit) } ?? ""
         let body = short.isEmpty ? statusText : L("push.body", statusText, short)
         return PushMessage(title: title, body: body, session: session, project: projectName, status: status)
@@ -228,7 +229,8 @@ public struct PushMessage: Equatable, Sendable {
     /// includeReason = false：正文不带等待原因（设置「推送里包含原因」关闭时）。
     public static func make(event: StatusEvent, row: SidebarRow, includeReason: Bool = true) -> PushMessage {
         make(kind: event.kind, project: row.groupTitle, sessionTitle: row.notificationName,
-             reason: includeReason ? event.reason : nil)
+             reason: includeReason ? WaitingKind.detail(reason: event.reason, agent: row.session.kind) : nil,
+             waiting: .of(reason: event.reason, agent: row.session.kind))
     }
 
     /// 设置里「发送测试推送」的内容。

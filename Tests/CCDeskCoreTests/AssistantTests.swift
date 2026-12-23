@@ -30,7 +30,7 @@ final class AssistantTests: ZhHansTestCase {
         XCTAssertEqual(sessions[0]["title"] as? String, "中国诗歌视频课程")
         XCTAssertEqual(sessions[0]["dir"] as? String, "poems")
         XCTAssertEqual(sessions[0]["agent"] as? String, "claude")
-        XCTAssertEqual(sessions[0]["status"] as? String, "waiting_for_approval")
+        XCTAssertEqual(sessions[0]["status"] as? String, "waiting_for_user")
         XCTAssertEqual(sessions[0]["waitingFor"] as? String, "Bash: rm -rf build")
         XCTAssertEqual(sessions[0]["selected"] as? Bool, true)
         XCTAssertNil(sessions[0]["embedded"])

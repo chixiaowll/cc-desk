@@ -28,10 +28,8 @@ struct SidebarTopBlocks: View {
     private var needs: [Need] {
         var out: [Need] = []
         for row in waitingRows {
-            var reason: String?
-            if case .waiting(let r) = row.session.status { reason = r }
             out.append(Need(id: "s:" + row.id, kind: .approve, title: row.displayName,
-                            sub: reason.flatMap { $0.isEmpty ? nil : L("sidebar.needs.approveSub", $0) } ?? L("sidebar.needs.approve"),
+                            sub: (row.session.waitingKind ?? .other).sentence(detail: row.session.waitingDetail),
                             open: { [model] in model.activate(row) }))
         }
         for item in bots.needsYou {

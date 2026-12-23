@@ -205,10 +205,10 @@ struct InboxView: View {
                     InboxTile(symbol: "terminal.fill", color: theme.pillWaitBg, size: 36)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(row.displayName).uiFont(size: 17, weight: .semibold).foregroundStyle(theme.fg1)
-                        Text(L("inbox.session.waiting", row.groupTitle)).uiFont(size: 12).foregroundStyle(theme.fg2)
+                        Text("\(row.groupTitle) · \((row.session.waitingKind ?? .other).sentence())").uiFont(size: 12).foregroundStyle(theme.fg2)
                     }
                 }
-                if case .waiting(let reason?) = row.session.status {
+                if let reason = row.session.waitingDetail {
                     Text(reason).uiFont(size: 12.5).foregroundStyle(theme.fg1).textSelection(.enabled)
                         .padding(14)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -561,7 +561,7 @@ struct InboxDetail: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 HStack(spacing: 8) {
-                    if let session, session.session.status.isWaiting, let tid = session.session.host.terminalID,
+                    if let session, session.session.waitingKind == .approval, let tid = session.session.host.terminalID,
                        let terminal = inbox.model?.pool.terminal(tid) {
                         Button(L("inbox.ai.approve")) { terminal.respondToPermission(approve: true) }.buttonStyle(.borderedProminent)
                         Button(L("inbox.ai.deny")) { terminal.respondToPermission(approve: false) }
@@ -639,7 +639,7 @@ struct InboxDetail: View {
         guard let session else { return L("inbox.ai.session.gone") }
         switch session.session.status {
         case .working: return L("inbox.ai.session.working")
-        case .waiting(let reason): return reason.map { L("inbox.ai.session.waitingFor", $0) } ?? L("inbox.ai.session.waiting")
+        case .waiting: return (session.session.waitingKind ?? .other).sentence(detail: session.session.waitingDetail)
         case .ended: return L("inbox.ai.session.asleep")
         case .idle, .unknown: return L("inbox.ai.session.idle")
         }
@@ -882,7 +882,7 @@ private struct InboxSessionRow: View {
             InboxTile(symbol: "terminal.fill", color: theme.pillWaitBg, size: 28)
             VStack(alignment: .leading, spacing: 2) {
                 Text(row.displayName).uiFont(size: 12.5, weight: .semibold).foregroundStyle(theme.fg1).lineLimit(1)
-                Text(L("inbox.session.row", row.groupTitle)).uiFont(size: 11).foregroundStyle(theme.fg2).lineLimit(1)
+                Text("\(row.groupTitle) · \((row.session.waitingKind ?? .other).sentence())").uiFont(size: 11).foregroundStyle(theme.fg2).lineLimit(1)
             }
             Spacer(minLength: 0)
         }

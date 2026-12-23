@@ -23,7 +23,8 @@ extension AppModel {
     func respondFromNotification(_ key: String, expectedReason: String?, expectedEpisode: Int?, approve: Bool) {
         let row = groups.lazy.flatMap(\.rows).first { $0.id == key }
         var decision = ApprovalNotification.decide(expectedReason: expectedReason, expectedEpisode: expectedEpisode,
-                                                   host: row?.session.host, status: row?.session.status,
+                                                   host: row?.session.host,
+                                                   agent: row?.session.kind ?? .other, status: row?.session.status,
                                                    currentEpisode: waitingEpisodes.episode(key)?.id)
         let terminal = row?.session.host.terminalID.flatMap(pool.terminal)
         if decision == .apply, terminal == nil { decision = .gone }

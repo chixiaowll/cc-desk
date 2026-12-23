@@ -53,7 +53,7 @@ public struct AssistantSessionInfo: Equatable, Sendable {
     public var json: JSONValue {
         var item: [String: JSONValue] = [
             "id": .string(shortID), "title": .string(AssistantContext.clip(title, AssistantContext.titleLimit)),
-            "dir": .string(dir), "agent": .string(agent.rawValue), "status": .string(AssistantContext.statusCode(status)),
+            "dir": .string(dir), "agent": .string(agent.rawValue), "status": .string(AssistantContext.statusCode(status, agent: agent)),
         ]
         if position > 0 { item["position"] = .number(Double(position)) }
         if let list, listPosition > 0 {
@@ -144,10 +144,15 @@ public struct AssistantContext: Equatable, Sendable {
     public var selected: AssistantSessionInfo? { sessions.first(where: \.isSelected) }
 
     /// 状态的英文代号（给模型看）。
-    public static func statusCode(_ status: AgentStatus) -> String {
+    public static func statusCode(_ status: AgentStatus, agent: AgentKind) -> String {
         switch status {
         case .working: return "working"
-        case .waiting: return "waiting_for_approval"
+        case .waiting:
+            switch status.waitingKind(agent: agent) ?? .other {
+            case .approval: return "waiting_for_approval"
+            case .answer: return "waiting_for_answer"
+            case .other: return "waiting_for_user"
+            }
         case .idle: return "idle"
         case .ended: return "ended"
         case .unknown: return "unknown"
@@ -252,7 +257,9 @@ public enum AssistantPrompt {
     user's words for the new agent, verbatim like type_text (e.g. "让它看下 README" → prompt "看下 README").
     - "发了吧" / "提交" / "send it" → press_key enter in the session you last typed into (else the selected one). \
     "刚才那句不要了" / "清掉" → clear_input there.
-    - Approve / deny a permission prompt → respond_approval, only for a session whose status is waiting_for_approval.
+    - Approve / deny a permission prompt → respond_approval, only for a session whose status is waiting_for_approval \
+    (or waiting_for_user when the screen shows a permission prompt). waiting_for_answer means it asked the user a \
+    question: never approve it, tell the user what it asks (read_screen).
     - You are the fast front desk; never write code or answer hard technical questions yourself. Two helpers:
       * consult: questions that need real reasoning or reading code (why does X fail, how does Y work, is this \
     approach right, review the diff). It runs in the background, read-only. Default level sonnet; level opus only \

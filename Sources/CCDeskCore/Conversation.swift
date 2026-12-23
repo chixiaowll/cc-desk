@@ -484,11 +484,10 @@ public struct ConversationSession: Equatable {
 public enum SpokenStatus {
     public static let reasonLimit = 40
 
-    public static func announcement(previous: AgentStatus?, current: AgentStatus) -> String? {
+    public static func announcement(previous: AgentStatus?, current: AgentStatus, agent: AgentKind) -> String? {
         guard let previous else { return nil }
-        if case .waiting(let reason) = current, !previous.isWaiting {
-            guard let short = shorten(reason) else { return L("speech.needsApproval") }
-            return L("speech.needsApprovalReason", short)
+        if let kind = current.waitingKind(agent: agent), !previous.isWaiting {
+            return kind.sentence(detail: shorten(current.waitingDetail(agent: agent)))
         }
         if current == .idle, previous == .working { return L("speech.done") }
         return nil

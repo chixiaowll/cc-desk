@@ -3,6 +3,15 @@
 /* Agents & status */
 "agent.terminal" = "Terminal";
 "status.waiting" = "Waiting";
+"status.waitingAnswer" = "Question";
+"status.waitingOther" = "Needs you";
+"waiting.you.approval" = "Waiting for your approval";
+"waiting.you.answer" = "Waiting for your answer";
+"waiting.you.other" = "Waiting for you";
+"waiting.withDetail" = "%1$@: %2$@";
+"notify.needsAnswer.title" = "%@ has a question for you";
+"notify.needsYou.title" = "%@ needs you";
+"notify.waiting.body" = "Open it to see what it needs";
 "status.working" = "Working";
 "status.idle" = "Idle";
 "status.ended" = "Ended";
@@ -10,7 +19,6 @@
 "status.done" = "Done";
 "status.workingBackground" = "Working · background task";
 "status.terminal" = "Terminal";
-"status.waitingForInput" = "Waiting for input";
 "availability.checking" = "Checking…";
 "availability.notInstalled" = "Not installed";
 
@@ -96,8 +104,6 @@
 "integration.error.inlineFeatures" = "config.toml defines features as an inline table (features = { … }). CC Desk does not rewrite inline tables; add hooks = true to it yourself. Nothing was changed.";
 
 /* Conversation mode speech */
-"speech.needsApproval" = "Needs approval";
-"speech.needsApprovalReason" = "Needs approval: %@";
 "speech.done" = "Done";
 
 /* Voice assistant */

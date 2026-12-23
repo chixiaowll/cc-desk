@@ -91,7 +91,7 @@ public enum AssistantReferences {
     }
 
     public static func describe(_ s: AssistantSessionInfo) -> String {
-        "\(s.shortID) \(s.dir) / \(AssistantContext.clip(s.title, 30)) (\(s.agent.rawValue), \(AssistantContext.statusCode(s.status)))"
+        "\(s.shortID) \(s.dir) / \(AssistantContext.clip(s.title, 30)) (\(s.agent.rawValue), \(AssistantContext.statusCode(s.status, agent: s.agent)))"
     }
 
     /// 整个引用被某个字段包含，或去掉虚词后的每个词都被某个字段包含。

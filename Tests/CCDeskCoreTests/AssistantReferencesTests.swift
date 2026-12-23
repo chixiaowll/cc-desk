@@ -8,7 +8,7 @@ final class AssistantReferencesTests: XCTestCase {
         AssistantSessionInfo(rowID: "term:B", shortID: "s2", title: "修复侧栏排序", dir: "herdr", agent: .codex,
                              status: .working, isSelected: false),
         AssistantSessionInfo(rowID: "term:C", shortID: "s5", title: "README 改写", dir: "herdr", agent: .claude,
-                             status: .waiting("Bash: ls"), isSelected: false),
+                             status: .waiting("permission prompt"), isSelected: false),
         AssistantSessionInfo(rowID: "pid:9", shortID: "s7", title: "旅行攻略生成", dir: "rec", agent: .pi,
                              status: .idle, isSelected: false, isEmbedded: false),
     ]

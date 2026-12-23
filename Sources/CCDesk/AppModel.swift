@@ -108,7 +108,8 @@ final class AppModel: ObservableObject {
     private(set) lazy var conversation = ConversationMode(
         pool: pool, voice: voice, inputs: inputs,
         selectedTerminalID: { [weak self] in self?.selectedTerminalID },
-        statusOf: { [weak self] tid in self?.status(ofTerminal: tid) })
+        statusOf: { [weak self] tid in self?.status(ofTerminal: tid) },
+        acceptsApproval: { [weak self] tid in self?.session(ofTerminal: tid)?.acceptsApproval ?? false })
     /// 往内嵌终端输入的未发送文字与撤销记录（对话模式与助手工具共用）。
     let inputs = AssistantInputs()
     /// 助手工具的执行者（控制接口 `~/.cc-desk/control.sock` 的方法，设计 §13）。
@@ -321,9 +322,11 @@ final class AppModel: ObservableObject {
     }
 
     /// 某个内嵌终端对应行的当前状态。
-    func status(ofTerminal tid: UUID) -> AgentStatus? {
-        groups.lazy.flatMap(\.rows).first { $0.session.host == .embedded(terminalID: tid) }?.session.status
+    func session(ofTerminal tid: UUID) -> AgentSession? {
+        groups.lazy.flatMap(\.rows).first { $0.session.host == .embedded(terminalID: tid) }?.session
     }
+
+    func status(ofTerminal tid: UUID) -> AgentStatus? { session(ofTerminal: tid)?.status }
 
     var selectedRow: SidebarRow? {
         groups.lazy.flatMap(\.rows).first { $0.id == self.selectedID }

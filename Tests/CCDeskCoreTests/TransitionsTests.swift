@@ -3,8 +3,8 @@ import XCTest
 
 final class TransitionsTests: ZhHansTestCase {
     func row(_ id: String, _ status: AgentStatus, name: String = "旅行攻略", groupTitle: String = "poems",
-             host: SessionHost = .vscode) -> SidebarRow {
-        SidebarRow(session: AgentSession(id: id, kind: .claude, sessionID: id, pid: 1, tty: nil, cwd: "/a",
+             host: SessionHost = .vscode, agent: AgentKind = .codex) -> SidebarRow {
+        SidebarRow(session: AgentSession(id: id, kind: agent, sessionID: id, pid: 1, tty: nil, cwd: "/a",
                                          name: name, nameIsDerived: false, host: host, status: status,
                                          statusChangedAt: Date()),
                    displayName: name, groupTitle: groupTitle, subtitle: nil, sourceLabel: nil)
@@ -22,7 +22,8 @@ final class TransitionsTests: ZhHansTestCase {
 
     func testWaitingReasonDefault() {
         let ev = TransitionDetector.events(previous: ["a": .idle], rows: [row("a", .waiting(nil))])
-        XCTAssertEqual(ev.first?.body, "等待输入")
+        XCTAssertEqual(ev.first?.title, "旅行攻略 等你处理")
+        XCTAssertEqual(ev.first?.body, "点开看它在等什么")
     }
 
     func testWorkingToIdleProducesFinished() {
@@ -65,7 +66,7 @@ final class TransitionsTests: ZhHansTestCase {
         let ev = TransitionDetector.events(previous: ["a": .idle],
                                             rows: [row("a", .waiting(nil), host: .embedded(terminalID: UUID()))])
         XCTAssertNil(ev.first?.reason)
-        XCTAssertEqual(ev.first?.actionable, true)
+        XCTAssertEqual(ev.first?.actionable, false, "分不清是批准还是提问时不给按钮")
     }
 
     func testLongReasonIsTruncatedInBodyButKeptInReason() {
@@ -85,20 +86,20 @@ final class TransitionsTests: ZhHansTestCase {
 
     func testDecideApprovalAction() {
         let embedded = SessionHost.embedded(terminalID: UUID())
-        XCTAssertEqual(ApprovalNotification.decide(expectedReason: "Bash: ls", host: embedded, status: .waiting("Bash: ls")), .apply)
-        XCTAssertEqual(ApprovalNotification.decide(expectedReason: nil, host: embedded, status: .waiting(nil)), .apply)
-        XCTAssertEqual(ApprovalNotification.decide(expectedReason: "Bash: ls", host: nil, status: nil), .gone)
-        XCTAssertEqual(ApprovalNotification.decide(expectedReason: "Bash: ls", host: .terminalApp(tty: "ttys001"),
+        XCTAssertEqual(ApprovalNotification.decide(expectedReason: "Bash: ls", host: embedded, agent: .codex, status: .waiting("Bash: ls")), .apply)
+        XCTAssertEqual(ApprovalNotification.decide(expectedReason: nil, host: embedded, agent: .codex, status: .waiting(nil)), .apply)
+        XCTAssertEqual(ApprovalNotification.decide(expectedReason: "Bash: ls", host: nil, agent: .codex, status: nil), .gone)
+        XCTAssertEqual(ApprovalNotification.decide(expectedReason: "Bash: ls", host: .terminalApp(tty: "ttys001"), agent: .codex,
                                                    status: .waiting("Bash: ls")), .notEmbedded)
-        XCTAssertEqual(ApprovalNotification.decide(expectedReason: "Bash: ls", host: .missing(terminalID: UUID()),
+        XCTAssertEqual(ApprovalNotification.decide(expectedReason: "Bash: ls", host: .missing(terminalID: UUID()), agent: .codex,
                                                    status: .waiting("Bash: ls")), .notEmbedded)
         for status in [AgentStatus.working, .idle, .ended, .unknown] {
-            XCTAssertEqual(ApprovalNotification.decide(expectedReason: "Bash: ls", host: embedded, status: status), .notWaiting)
+            XCTAssertEqual(ApprovalNotification.decide(expectedReason: "Bash: ls", host: embedded, agent: .codex, status: status), .notWaiting)
         }
-        XCTAssertEqual(ApprovalNotification.decide(expectedReason: "Bash: ls", host: embedded,
+        XCTAssertEqual(ApprovalNotification.decide(expectedReason: "Bash: ls", host: embedded, agent: .codex,
                                                    status: .waiting("Bash: rm -rf /")), .reasonChanged)
-        XCTAssertEqual(ApprovalNotification.decide(expectedReason: nil, host: embedded, status: .waiting("Bash: ls")), .reasonChanged)
-        XCTAssertEqual(ApprovalNotification.decide(expectedReason: "Bash: ls", host: embedded, status: .waiting(nil)), .reasonChanged)
+        XCTAssertEqual(ApprovalNotification.decide(expectedReason: nil, host: embedded, agent: .codex, status: .waiting("Bash: ls")), .reasonChanged)
+        XCTAssertEqual(ApprovalNotification.decide(expectedReason: "Bash: ls", host: embedded, agent: .codex, status: .waiting(nil)), .reasonChanged)
     }
 
     func testPermissionPromptKeys() {

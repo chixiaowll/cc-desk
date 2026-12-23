@@ -37,7 +37,6 @@
 /* Session rows */
 "status.directoryMissing" = "Directory missing";
 "status.done" = "Done";
-"row.waitingWithReason" = "Waiting · %@";
 "row.resume.help" = "Resume the session in this terminal";
 "row.menu.openElsewhere" = "Open in Another Directory…";
 "row.menu.remove" = "Remove";
@@ -836,8 +835,6 @@
 "inbox.empty" = "Nothing here yet";
 "inbox.empty.attention" = "Nothing needs you";
 "inbox.placeholder" = "Select an item to see details";
-"inbox.session.row" = "%@ · waiting for approval";
-"inbox.session.waiting" = "This session (%@) is waiting for your approval:";
 "inbox.status.draft" = "To Approve";
 "inbox.status.needsYou" = "Needs Your Decision";
 "inbox.status.replied" = "Replied";
@@ -977,8 +974,6 @@
 "inbox.ai.approve" = "Approve";
 "inbox.ai.deny" = "Deny";
 "inbox.ai.session.working" = "The session is working…";
-"inbox.ai.session.waiting" = "The session is waiting for your approval";
-"inbox.ai.session.waitingFor" = "Waiting for approval: %@";
 "inbox.ai.session.idle" = "The session is idle; you can keep instructing it";
 "inbox.ai.session.asleep" = "The session is asleep; talking to it resumes it";
 "inbox.ai.session.gone" = "The session handling this has been closed";
@@ -1074,8 +1069,6 @@
 "sidebar.needs.kind.approve" = "Approve";
 "sidebar.needs.kind.bot" = "Bot";
 "sidebar.needs.kind.inbox" = "Message";
-"sidebar.needs.approve" = "Waiting for your approval";
-"sidebar.needs.approveSub" = "Approve: %@";
 "sidebar.bots.running" = "Running";
 "toolbar.search.help" = "Search sessions, bots, items, inbox and history (⇧⌘H)";
 "toolbar.new.help" = "New session or terminal";

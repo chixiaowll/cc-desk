@@ -263,7 +263,7 @@ final class SidebarTests: ZhHansTestCase {
     }
 
     func testWaitingTakesPriorityOverUnread() {
-        let g = build([s("w", cwd: "/r/poems", status: .waiting("x"))], unread: ["w"])[0]
+        let g = build([s("w", cwd: "/r/poems", status: .waiting("permission prompt"))], unread: ["w"])[0]
         XCTAssertFalse(g.rows[0].showsUnread)
         XCTAssertEqual(g.rows[0].statusLabel, "等批准")
         XCTAssertEqual(g.unreadCount, 0, "waiting rows are not counted as unread")

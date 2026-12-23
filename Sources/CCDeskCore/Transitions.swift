@@ -123,10 +123,18 @@ public enum TransitionDetector {
             guard let before = previous[row.id] else { continue }
             let now = row.session.status
             if case .waiting(let reason) = now, !before.isWaiting {
-                out.append(StatusEvent(kind: .needsInput, sessionKey: row.id,
-                                       title: L("notify.needsApproval.title", row.notificationName),
-                                       body: reason.map { ApprovalNotification.body($0) } ?? L("status.waitingForInput"),
-                                       reason: reason, actionable: row.session.host.isEmbedded))
+                let kind = row.session.waitingKind ?? .other
+                let title: String
+                switch kind {
+                case .approval: title = L("notify.needsApproval.title", row.notificationName)
+                case .answer: title = L("notify.needsAnswer.title", row.notificationName)
+                case .other: title = L("notify.needsYou.title", row.notificationName)
+                }
+                // 按钮只给等批准：提问时回车会直接选中第一个选项。
+                out.append(StatusEvent(kind: .needsInput, sessionKey: row.id, title: title,
+                                       body: row.session.waitingDetail.map { ApprovalNotification.body($0) }
+                                           ?? L("notify.waiting.body"),
+                                       reason: reason, actionable: kind == .approval && row.session.host.isEmbedded))
             } else if now == .idle, before == .working {
                 out.append(StatusEvent(kind: .finished, sessionKey: row.id,
                                        title: L("notify.finished.title", row.notificationName),
@@ -156,7 +164,7 @@ public enum ApprovalNotification {
         case gone
         /// 外部终端里的会话，CC Desk 无法输入。
         case notEmbedded
-        /// 已不在等批准（已在别处处理过、或已结束）：此时回车会发出输入框内容、Esc 会打断 agent。
+        /// 不在等批准（已在别处处理过、已结束，或等的是你的回答）：此时回车会发出输入框内容、Esc 会打断 agent。
         case notWaiting
         /// 仍在等批准，但请求的内容已变（例如上一个已处理、又来了新的一个）：不能替用户批准没看过的请求。
         case reasonChanged
@@ -167,10 +175,10 @@ public enum ApprovalNotification {
     /// currentEpisode 为现在的编号（`WaitingEpisodes`）：给了 expectedEpisode 时两者必须相同——
     /// 原因相同（包括都没有原因）但已是另一次等待（同样的命令又请求了一次）也不能替用户批准。
     public static func decide(expectedReason: String?, expectedEpisode: Int? = nil, host: SessionHost?,
-                              status: AgentStatus?, currentEpisode: Int? = nil) -> Decision {
+                              agent: AgentKind, status: AgentStatus?, currentEpisode: Int? = nil) -> Decision {
         guard let host, let status else { return .gone }
         guard host.isEmbedded else { return .notEmbedded }
-        guard case .waiting(let current) = status else { return .notWaiting }
+        guard case .waiting(let current) = status, status.acceptsApproval(agent: agent) else { return .notWaiting }
         guard current == expectedReason else { return .reasonChanged }
         if let expectedEpisode, expectedEpisode != currentEpisode { return .reasonChanged }
         return .apply

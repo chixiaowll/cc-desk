@@ -167,8 +167,9 @@ struct SessionRowView: View {
             return Text(row.statusLabel).fontWeight(.medium).foregroundColor(theme.unread)
         }
         switch row.session.status {
-        case .waiting(let reason):
-            return Text(reason.map { L("row.waitingWithReason", $0) } ?? AgentStatus.waiting(nil).label).fontWeight(.bold).foregroundColor(theme.pillWaitBg)
+        case .waiting:
+            let label = row.statusLabel
+            return Text(row.session.waitingDetail.map { "\(label) · \($0)" } ?? label).fontWeight(.bold).foregroundColor(theme.pillWaitBg)
         case .working:
             return Text(AgentStatus.working.label).fontWeight(.medium).foregroundColor(theme.pillWorkFg)
         case .idle, .ended, .unknown:

@@ -63,7 +63,7 @@ extension ConversationMode {
     }
 
     /// 每次轮询后由 AppModel 调用：选中的内嵌终端及其当前状态。
-    func observe(terminalID: UUID?, status: AgentStatus?) {
+    func observe(terminalID: UUID?, status: AgentStatus?, agent: AgentKind) {
         guard isOn else { return }
         guard let terminalID, let status else {
             observed = nil
@@ -71,9 +71,11 @@ extension ConversationMode {
         }
         defer { observed = (terminalID, status) }
         guard let previous = observed, previous.id == terminalID,
-              let text = SpokenStatus.announcement(previous: previous.status, current: status) else { return }
+              let text = SpokenStatus.announcement(previous: previous.status, current: status, agent: agent) else { return }
         if status.isWaiting {
-            session.noteWaitingAnnounced(now: ProcessInfo.processInfo.systemUptime)
+            if status.acceptsApproval(agent: agent) {
+                session.noteWaitingAnnounced(now: ProcessInfo.processInfo.systemUptime)
+            }
         } else if Self.summariesEnabled, host != nil {
             // 一轮完成：播报回复摘要，失败 / 超时时退回「已完成」。
             return summarize(terminalID: terminalID, fallback: text)

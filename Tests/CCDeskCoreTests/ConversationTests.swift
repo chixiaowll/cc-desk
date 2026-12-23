@@ -369,26 +369,26 @@ final class ConversationSessionTests: XCTestCase {
 
 final class SpokenStatusTests: ZhHansTestCase {
     func testAnnouncements() {
-        XCTAssertEqual(SpokenStatus.announcement(previous: .working, current: .waiting("Claude 需要使用 Bash")),
-                       "需要批准：Claude 需要使用 Bash")
-        XCTAssertEqual(SpokenStatus.announcement(previous: .working, current: .waiting(nil)), "需要批准")
-        XCTAssertEqual(SpokenStatus.announcement(previous: .working, current: .idle), "已完成")
-        XCTAssertNil(SpokenStatus.announcement(previous: nil, current: .idle))
-        XCTAssertNil(SpokenStatus.announcement(previous: .waiting(nil), current: .waiting("x")))
-        XCTAssertNil(SpokenStatus.announcement(previous: .idle, current: .working))
-        XCTAssertNil(SpokenStatus.announcement(previous: .idle, current: .idle))
+        XCTAssertEqual(SpokenStatus.announcement(previous: .working, current: .waiting("Claude 需要使用 Bash"), agent: .codex),
+                       "等你批准：Claude 需要使用 Bash")
+        XCTAssertEqual(SpokenStatus.announcement(previous: .working, current: .waiting(nil), agent: .codex), "等你处理")
+        XCTAssertEqual(SpokenStatus.announcement(previous: .working, current: .idle, agent: .codex), "已完成")
+        XCTAssertNil(SpokenStatus.announcement(previous: nil, current: .idle, agent: .codex))
+        XCTAssertNil(SpokenStatus.announcement(previous: .waiting(nil), current: .waiting("x"), agent: .codex))
+        XCTAssertNil(SpokenStatus.announcement(previous: .idle, current: .working, agent: .codex))
+        XCTAssertNil(SpokenStatus.announcement(previous: .idle, current: .idle, agent: .codex))
     }
 
     func testReasonIsShortened() {
         let long = String(repeating: "很长的原因", count: 20) + "\n第二行"
-        let text = SpokenStatus.announcement(previous: .working, current: .waiting(long)) ?? ""
+        let text = SpokenStatus.announcement(previous: .working, current: .waiting(long), agent: .codex) ?? ""
         XCTAssertLessThanOrEqual(text.count, 50)
         XCTAssertFalse(text.contains("第二行"))
     }
 
     func testEnglish() {
         Localization.languageOverride = "en"
-        XCTAssertEqual(SpokenStatus.announcement(previous: .working, current: .waiting("Bash")), "Needs approval: Bash")
-        XCTAssertEqual(SpokenStatus.announcement(previous: .working, current: .idle), "Done")
+        XCTAssertEqual(SpokenStatus.announcement(previous: .working, current: .waiting("Bash"), agent: .codex), "Waiting for your approval: Bash")
+        XCTAssertEqual(SpokenStatus.announcement(previous: .working, current: .idle, agent: .codex), "Done")
     }
 }

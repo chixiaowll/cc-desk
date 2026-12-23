@@ -3,6 +3,15 @@
 /* Agents & status */
 "agent.terminal" = "终端";
 "status.waiting" = "等批准";
+"status.waitingAnswer" = "等回答";
+"status.waitingOther" = "等处理";
+"waiting.you.approval" = "等你批准";
+"waiting.you.answer" = "等你回答";
+"waiting.you.other" = "等你处理";
+"waiting.withDetail" = "%1$@：%2$@";
+"notify.needsAnswer.title" = "%@ 等你回答";
+"notify.needsYou.title" = "%@ 等你处理";
+"notify.waiting.body" = "点开看它在等什么";
 "status.working" = "处理中";
 "status.idle" = "空闲";
 "status.ended" = "已结束";
@@ -10,7 +19,6 @@
 "status.done" = "已完成";
 "status.workingBackground" = "处理中 · 后台任务";
 "status.terminal" = "终端";
-"status.waitingForInput" = "等待输入";
 "availability.checking" = "检测中…";
 "availability.notInstalled" = "未安装";
 
@@ -96,14 +104,12 @@
 "integration.error.inlineFeatures" = "config.toml 里的 features 是行内表（features = { … }），CC Desk 不改写行内表，请手动在其中加上 hooks = true。未做改动";
 
 /* Conversation mode speech */
-"speech.needsApproval" = "需要批准";
-"speech.needsApprovalReason" = "需要批准：%@";
 "speech.done" = "已完成";
 
 /* Voice assistant */
 
 /* Menu bar status item */
-"statusItem.waiting" = "%d 个等批准";
+"statusItem.waiting" = "%d 个等你";
 "statusItem.unread" = "%d 个已完成未读";
 "statusItem.nothing" = "没有需要处理的会话";
 

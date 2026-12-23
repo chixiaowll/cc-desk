@@ -232,8 +232,9 @@ extension AppModel {
         }
         refreshTokens(force: events.contains(where: { $0.kind == .finished }))
         updateBadge()
-        conversation.observe(terminalID: selectedTerminalID,
-                             status: selectedTerminalID.flatMap { status(ofTerminal: $0) })
+        let selectedSession = selectedTerminalID.flatMap { session(ofTerminal: $0) }
+        conversation.observe(terminalID: selectedTerminalID, status: selectedSession?.status,
+                             agent: selectedSession?.kind ?? .other)
 
         let uptime = ProcessInfo.processInfo.systemUptime
         if periodicPrune.due(now: uptime, fireFirst: true) { queue.async { HookStateReader.prune() } }

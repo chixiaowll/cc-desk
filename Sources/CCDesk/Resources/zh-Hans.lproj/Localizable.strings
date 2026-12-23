@@ -37,7 +37,6 @@
 /* Session rows */
 "status.directoryMissing" = "目录缺失";
 "status.done" = "已完成";
-"row.waitingWithReason" = "等批准 · %@";
 "row.resume.help" = "在这个终端里恢复会话";
 "row.menu.openElsewhere" = "在其他目录打开…";
 "row.menu.remove" = "移除";
@@ -836,8 +835,6 @@
 "inbox.empty" = "这里还没有内容";
 "inbox.empty.attention" = "没有要你处理的事";
 "inbox.placeholder" = "选一条看详情";
-"inbox.session.row" = "%@ · 等你批准";
-"inbox.session.waiting" = "这个会话（%@）在等你批准：";
 "inbox.status.draft" = "待审批";
 "inbox.status.needsYou" = "需要你决定";
 "inbox.status.replied" = "已回复";
@@ -977,8 +974,6 @@
 "inbox.ai.approve" = "批准";
 "inbox.ai.deny" = "拒绝";
 "inbox.ai.session.working" = "会话正在处理…";
-"inbox.ai.session.waiting" = "会话在等你批准";
-"inbox.ai.session.waitingFor" = "等你批准：%@";
 "inbox.ai.session.idle" = "会话空闲，可以继续交代";
 "inbox.ai.session.asleep" = "会话已休眠，跟它说话会自动接上";
 "inbox.ai.session.gone" = "处理它的会话已经关了";
@@ -1074,8 +1069,6 @@
 "sidebar.needs.kind.approve" = "批准";
 "sidebar.needs.kind.bot" = "机器人";
 "sidebar.needs.kind.inbox" = "消息";
-"sidebar.needs.approve" = "等你批准";
-"sidebar.needs.approveSub" = "等你批准：%@";
 "sidebar.bots.running" = "运行中";
 "toolbar.search.help" = "搜索会话、机器人、单子、收件箱和历史（⇧⌘H）";
 "toolbar.new.help" = "新建会话或终端";
