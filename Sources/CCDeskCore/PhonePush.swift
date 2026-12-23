@@ -201,7 +201,7 @@ public struct PushMessage: Equatable, Sendable {
     public let session: String
     public let project: String
     public let status: PushStatus
-    public let url: String?
+    public var url: String?
     public var actions: [PushAction] = []
 
     public init(title: String, body: String, session: String, project: String, status: PushStatus, url: String? = nil) {

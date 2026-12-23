@@ -202,7 +202,7 @@ extension AppModel {
         lastStatuses = statuses
         // 设了「完成时不提醒」的会话：完成一轮不提醒（等批准照常）。
         if !quietTerminals.isEmpty {
-            let quiet = Set(rows.compactMap { row in row.session.host.terminalID.flatMap { quietTerminals.contains($0) ? row.id : nil } })
+            let quiet = Set(rows.compactMap { row in row.session.host.terminalID.flatMap { quietTerminals.contains($0) && !slack.sessions.expectsReply($0) ? row.id : nil } })
             events.removeAll { $0.kind == .finished && quiet.contains($0.sessionKey) }
         }
         // 系统通知 / 未读不发给正看着的会话；推送对它只在用户离开 Mac 时发（EventRouting）。
@@ -223,7 +223,7 @@ extension AppModel {
         }
         let newlyUnread = !routes.unread.subtracting(unreadKeys).isEmpty
         unreadKeys.formUnion(routes.unread)
-        push.handle(routes.push, rows: rows, presence: presence)
+        slack.sessions.observe(events: events, push: routes.push, rows: rows, presence: presence)
         if newlyUnread { rebuildGroups() }
         work.observe(events: events, rows: rows)
         scheduler.observe(events: events, rows: rows)

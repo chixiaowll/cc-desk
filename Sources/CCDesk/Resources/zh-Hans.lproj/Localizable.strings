@@ -986,7 +986,7 @@
 "settings.push.alsoBark" = "同时也发到 Bark";
 "settings.push.alsoBark.note" = "ntfy 的推送带操作按钮：收件箱来了新消息，可以在手机上直接点「AI 自动回复」「AI 拟回复」，这台 Mac 开着 CC Desk 就会执行。Bark 的推送没有按钮。";
 "settings.slack.confirm" = "要推送到手机时，在 Slack 里给自己发一条确认";
-"settings.slack.confirm.note" = "用你自己的账号给你自己发私信：谁问了什么、原消息链接，下面挂 🤖、📝、🔕 三个表情。点一下 🤖 是 AI 自动回复，点 📝 是 AI 拟回复，点 🔕 是忽略这条（也可以在那条下面回 1 / 2 / 3），手机上也能点；手机推送点开直接到这条私信。只在会推送到手机时发（见「推送到手机」的推送时机）。";
+"settings.slack.confirm.note" = "用你自己的账号给你自己发私信：谁问了什么、原消息链接，下面挂 🤖、📝、🔕 三个表情。点一下 🤖 是 AI 自动回复，点 📝 是 AI 拟回复，点 🔕 是忽略这条（也可以在那条下面回 1 / 2 / 3），手机上也能点；手机推送点开直接到这条私信。只在会推送到手机时发（见「推送到手机」的推送时机）。你在 Mac 上开的会话也一样：你离开后（锁屏或 3 分钟没动）它停下来等批准、提问或做完一轮，会把内容发到你自己的私信，在 thread 里回的话送回那个会话。";
 "slack.confirm.startedAuto" = "已交给 AI 自动回复：有把握就直接发，拿不准会再提醒你确认。";
 "slack.confirm.startedDraft" = "已交给 AI 拟回复：拟好后提醒你审批。";
 "slack.confirm.skipped" = "已忽略这一条，收件箱里标成了「已忽略」。";
@@ -1163,3 +1163,10 @@
 "board.pill.slack" = "Slack 等你回";
 "board.sameThread" = "同一件事的单";
 "board.count.you" = "要你处理 %d";
+
+"slack.session.approved" = "已批准，接着做";
+"slack.session.denied" = "已拒绝";
+"slack.session.changed" = "要批准的内容已经变了，没有批准。现在等的是下面这个：";
+"slack.session.gone" = "这个会话已经关掉了，话没送到";
+"slack.session.undelivered" = "会话一直没准备好，话没送到，过一会儿再说一次";
+"slack.session.answer" = "回答你刚才的提问：%@";

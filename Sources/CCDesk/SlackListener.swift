@@ -10,7 +10,9 @@ final class SlackListener: ObservableObject {
     }
 
     @Published private(set) var state: State = .off
-    weak var model: AppModel?
+    weak var model: AppModel? { didSet { sessions.model = model } }
+    /// 你在 Mac 上开的会话停下来时发到 Slack、把你的回话送回去。
+    let sessions = SlackSessionBridge()
     private var process: Process?
     private var buffer = Data()
     private var fatal: String?
@@ -104,6 +106,7 @@ final class SlackListener: ObservableObject {
             if message.fromSelf {
                 if handleConfirmReply(message) { return }
                 if handleCommandThread(message) { return }
+                if sessions.handleReply(message) { return }
                 if SlackListen.commandsEnabled(), let command = SlackListen.command(in: message) {
                     return startCommand(message, command: command)
                 }

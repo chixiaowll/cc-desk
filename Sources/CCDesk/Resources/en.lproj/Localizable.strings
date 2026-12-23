@@ -986,7 +986,7 @@
 "settings.push.alsoBark" = "Also send to Bark";
 "settings.push.alsoBark.note" = "ntfy pushes carry action buttons: when a new inbox message arrives you can tap “AI auto-reply” or “AI draft” on your phone, and this Mac runs it while CC Desk is open. Bark pushes have no buttons.";
 "settings.slack.confirm" = "When pushing to your phone, also send yourself a confirmation in Slack";
-"settings.slack.confirm.note" = "Sends a DM to yourself from your own account: who asked what, with a link to the message and three reactions, 🤖, 📝 and 🔕. Tap 🤖 for AI auto-reply, 📝 for an AI draft, 🔕 to ignore it (or reply 1 / 2 / 3 in its thread), from your phone too; tapping the phone push opens that DM. Only sent when a phone push would go out (see the push timing above).";
+"settings.slack.confirm.note" = "Sends a DM to yourself from your own account: who asked what, with a link to the message and three reactions, 🤖, 📝 and 🔕. Tap 🤖 for AI auto-reply, 📝 for an AI draft, 🔕 to ignore it (or reply 1 / 2 / 3 in its thread), from your phone too; tapping the phone push opens that DM. Only sent when a phone push would go out (see the push timing above). Sessions you opened on this Mac work the same way: when you are away (screen locked or idle for 3 minutes) and one stops for approval, a question or the end of a turn, its message goes to your own DM, and what you reply in the thread goes back to that session.";
 "slack.confirm.startedAuto" = "Handed to AI auto-reply: it sends when sure, and asks you to confirm when not.";
 "slack.confirm.startedDraft" = "Handed to AI for a draft: you will be asked to approve it.";
 "slack.confirm.skipped" = "Ignored: marked as skipped in the inbox.";
@@ -1163,3 +1163,10 @@
 "board.pill.slack" = "Awaiting your Slack reply";
 "board.sameThread" = "Same thread";
 "board.count.you" = "%d need you";
+
+"slack.session.approved" = "Approved, carrying on";
+"slack.session.denied" = "Denied";
+"slack.session.changed" = "The request has changed, so nothing was approved. It is now waiting for this:";
+"slack.session.gone" = "This session has been closed; your message was not delivered";
+"slack.session.undelivered" = "The session was not ready; your message was not delivered, try again shortly";
+"slack.session.answer" = "Answering your question: %@";

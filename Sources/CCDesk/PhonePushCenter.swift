@@ -75,8 +75,8 @@ final class PhonePushCenter {
     }
 
     /// 本轮交给推送的事件（EventRouting 已决定：别的会话照常；正看着的会话只在离开时）；rows 用来取项目名与会话标题。
-    /// presence：调用方已采集过时传入，否则这里采集。
-    func handle(_ events: [StatusEvent], rows: [SidebarRow], presence known: PushPresence? = nil) {
+    /// presence：调用方已采集过时传入，否则这里采集。link：手机上点开推送到哪（发到 Slack 的那条）。
+    func handle(_ events: [StatusEvent], rows: [SidebarRow], presence known: PushPresence? = nil, link: String? = nil) {
         guard !events.isEmpty else { return }
         let settings = PushSettings.load()
         guard settings.provider != .none else { return }
@@ -94,7 +94,9 @@ final class PhonePushCenter {
                 AssistantDiag.log("push skipped rate-limited provider=\(settings.provider.rawValue)")
                 continue
             }
-            send(PushMessage.make(event: event, row: row, includeReason: settings.includeReason), settings: settings) { _ in }
+            var message = PushMessage.make(event: event, row: row, includeReason: settings.includeReason)
+            message.url = link
+            send(message, settings: settings) { _ in }
         }
     }
 
@@ -179,7 +181,13 @@ final class PhonePushCenter {
 
 /// 「是否离开 Mac」：距上次键盘 / 鼠标输入的秒数（不需要辅助功能权限）与屏幕是否锁定。
 enum PresenceProbe {
+    /// 验证用：`defaults write <bundle id> debugAwayUntil -float <1970 起的秒数>`，到点前当作已离开，过期自动失效。
+    private static let debugAwayKey = "debugAwayUntil"
+
     static func current() -> PushPresence {
+        if UserDefaults.standard.double(forKey: debugAwayKey) > Date().timeIntervalSince1970 {
+            return PushPresence(idleSeconds: PushPolicy.awayIdleSeconds, screenLocked: false)
+        }
         let anyInput = CGEventType(rawValue: ~0) ?? .null
         let idle = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput)
         let session = CGSessionCopyCurrentDictionary() as? [String: Any]
