@@ -1067,6 +1067,8 @@
 "sidebar.needs.title" = "Needs you";
 "sidebar.needs.more" = "%d more";
 "sidebar.needs.kind.approve" = "Approve";
+"sidebar.needs.kind.answer" = "Answer";
+"sidebar.needs.kind.other" = "Look";
 "sidebar.needs.kind.bot" = "Bot";
 "sidebar.needs.kind.inbox" = "Message";
 "sidebar.bots.running" = "Running";

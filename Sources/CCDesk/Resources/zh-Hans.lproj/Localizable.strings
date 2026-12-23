@@ -1067,6 +1067,8 @@
 "sidebar.needs.title" = "需要你";
 "sidebar.needs.more" = "还有 %d 件";
 "sidebar.needs.kind.approve" = "批准";
+"sidebar.needs.kind.answer" = "回答";
+"sidebar.needs.kind.other" = "处理";
 "sidebar.needs.kind.bot" = "机器人";
 "sidebar.needs.kind.inbox" = "消息";
 "sidebar.bots.running" = "运行中";

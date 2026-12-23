@@ -7,12 +7,12 @@ struct SidebarTopBlocks: View {
     @ObservedObject var model: AppModel
     @ObservedObject var bots: BotsModel
     @ObservedObject var inbox: InboxModel
-    /// 等你批准的会话（侧栏已经算好的分组里状态是 waiting 的）。
+    /// 等你的会话（侧栏已经算好的分组里状态是 waiting 的）。
     let waitingRows: [SidebarRow]
     let theme: Theme
 
     struct Need: Identifiable {
-        enum Kind { case approve, bot, inbox }
+        enum Kind: Equatable { case session(WaitingKind), bot, inbox }
         let id: String
         let kind: Kind
         let title: String
@@ -28,7 +28,7 @@ struct SidebarTopBlocks: View {
     private var needs: [Need] {
         var out: [Need] = []
         for row in waitingRows {
-            out.append(Need(id: "s:" + row.id, kind: .approve, title: row.displayName,
+            out.append(Need(id: "s:" + row.id, kind: .session(row.session.waitingKind ?? .other), title: row.displayName,
                             sub: (row.session.waitingKind ?? .other).sentence(detail: row.session.waitingDetail),
                             open: { [model] in model.activate(row) }))
         }
@@ -94,13 +94,14 @@ struct SidebarTopBlocks: View {
     }
 
     private func needRow(_ need: Need) -> some View {
-        HStack(spacing: 8) {
+        let isSession = if case .session = need.kind { true } else { false }
+        return HStack(spacing: 8) {
             Text(kindLabel(need.kind))
                 .uiFont(size: 10, weight: .semibold)
-                .foregroundStyle(need.kind == .approve ? theme.pillWaitFg : theme.fg1)
+                .foregroundStyle(isSession ? theme.pillWaitFg : theme.fg1)
                 .frame(width: 46)
                 .padding(.vertical, 2)
-                .background(RoundedRectangle(cornerRadius: 5).fill(need.kind == .approve ? theme.pillWaitBg : theme.chip))
+                .background(RoundedRectangle(cornerRadius: 5).fill(isSession ? theme.pillWaitBg : theme.chip))
             VStack(alignment: .leading, spacing: 1) {
                 Text(need.title).uiFont(size: 12.5, weight: .semibold).foregroundStyle(theme.fg1).lineLimit(1)
                 if !need.sub.isEmpty {
@@ -116,7 +117,9 @@ struct SidebarTopBlocks: View {
 
     private func kindLabel(_ kind: Need.Kind) -> String {
         switch kind {
-        case .approve: return L("sidebar.needs.kind.approve")
+        case .session(.approval): return L("sidebar.needs.kind.approve")
+        case .session(.answer): return L("sidebar.needs.kind.answer")
+        case .session(.other): return L("sidebar.needs.kind.other")
         case .bot: return L("sidebar.needs.kind.bot")
         case .inbox: return L("sidebar.needs.kind.inbox")
         }
